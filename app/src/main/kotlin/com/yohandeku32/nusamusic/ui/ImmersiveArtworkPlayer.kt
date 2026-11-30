@@ -14,13 +14,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,7 +32,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -595,6 +592,7 @@ internal fun ImmersiveArtworkPlayer(
                 anchorX = anchorX,
                 anchorY = anchorY,
                 fullWidth = pillWidth,
+                lightMode = if (presentingLibrary && portalVisible) libraryLightMode else lightMode,
                 lyricsEnabled = lyricsEnabled,
                 lyricsOpen = lyricsOpen,
                 libraryOpen = libraryOpen,
@@ -620,6 +618,7 @@ private fun ImmersiveOverlayActionPill(
     anchorX: Float,
     anchorY: Float,
     fullWidth: Dp,
+    lightMode: Boolean,
     lyricsEnabled: Boolean,
     lyricsOpen: Boolean,
     libraryOpen: Boolean,
@@ -633,19 +632,16 @@ private fun ImmersiveOverlayActionPill(
     onHome: () -> Unit,
     onSettings: () -> Unit
 ) {
-    val shape = RoundedCornerShape(50)
     Row(
         modifier = Modifier.absoluteOffset { IntOffset(anchorX.roundToInt(), anchorY.roundToInt()) }
             .size(fullWidth, 56.dp)
-            .clip(shape)
-            .background(Color.Black)
-            .border(1.dp, Color.White.copy(alpha = 0.12f), shape),
+            .immersiveGlassPill(lightMode = lightMode),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly
     ) {
         Box(Modifier.onGloballyPositioned(onDiscoverPositioned)) {
             ImmersiveAction(
-                lightMode = false,
+                lightMode,
                 if (discoveryOpen) SaltIcons.ArrowBack else NusaNavigationIcons.Discover,
                 if (discoveryOpen) immersiveText("Kembali ke pemutar", "Back to Now Playing")
                 else immersiveText("Jelajahi", "Discover"),
@@ -655,16 +651,14 @@ private fun ImmersiveOverlayActionPill(
                 inactiveAlpha = 1f, saltIcon = true
             )
         }
-        ImmersiveNavigationDivider()
         if (lyricsEnabled) {
             ImmersiveAction(
-                lightMode = false, Lucide.MessageSquareText,
+                lightMode, Lucide.MessageSquareText,
                 if (lyricsOpen) immersiveText("Tutup lirik", "Close lyrics")
                 else immersiveText("Buka lirik", "Open lyrics"),
                 onLyrics, hasSong, active = lyricsOpen, iconSize = 23.dp,
                 liquidMotion = liquidGlassEnabled, saltIcon = true
             )
-            ImmersiveNavigationDivider()
         }
         // A single stable 50dp slot morphs Library into the return arrow. Keeping
         // the same measured slot prevents the entire navigation row from
@@ -675,7 +669,7 @@ private fun ImmersiveOverlayActionPill(
             label = "navigationLibraryHomeGlyph"
         ) { showingLibraryHome ->
             ImmersiveAction(
-                lightMode = false,
+                lightMode,
                 if (showingLibraryHome)
                     SaltIcons.ArrowBack
                 else NusaNavigationIcons.Library,
@@ -688,22 +682,13 @@ private fun ImmersiveOverlayActionPill(
                 liquidMotion = liquidGlassEnabled, saltIcon = true
             )
         }
-        ImmersiveNavigationDivider()
         ImmersiveAction(
-            lightMode = false, Lucide.Settings,
+            lightMode, Lucide.Settings,
             immersiveText("Pengaturan", "Settings"),
             onSettings, iconSize = 23.dp,
             liquidMotion = liquidGlassEnabled, saltIcon = true
         )
     }
-}
-
-@Composable
-private fun ImmersiveNavigationDivider() {
-    Spacer(
-        Modifier.size(1.5.dp, 22.dp)
-            .background(Color.White, RoundedCornerShape(50))
-    )
 }
 
 /**
