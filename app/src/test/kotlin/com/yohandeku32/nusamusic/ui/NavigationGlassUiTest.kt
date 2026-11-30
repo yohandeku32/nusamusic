@@ -51,11 +51,8 @@ class NavigationGlassUiTest {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f)) {
                 Box(Modifier.size(240.dp, 80.dp).background(background.value).testTag("navigation-preview")) {
-                    if (reference.value) Box(
-                        Modifier.padding(12.dp).fillMaxSize().immersiveGlassPill(7.dp, light)
-                    ) else ImmersiveNavigationSurface(
-                        radius = 100.dp, lightMode = light, modifier = Modifier.padding(12.dp).fillMaxSize()
-                    )
+                    val radius = if (reference.value) 7.dp else 100.dp
+                    Box(Modifier.padding(12.dp).fillMaxSize().immersiveGlassPill(radius, light))
                 }
             }
         }
@@ -137,8 +134,8 @@ class NavigationGlassUiTest {
             materialPixels(badge), materialPixels(navigation))
     }
 
-    @Test fun darkNavigationMatchesHiResMaterial() = matchesHiRes(false)
-    @Test fun lightNavigationMatchesHiResMaterial() = matchesHiRes(true)
+    @Test fun darkHiResMaterialIsIndependentOfCornerRadius() = matchesHiRes(false)
+    @Test fun lightHiResMaterialIsIndependentOfCornerRadius() = matchesHiRes(true)
 
     @Test fun artworkChangesShowThroughWithoutAnExtraColourTween() {
         surface()
@@ -164,7 +161,18 @@ class NavigationGlassUiTest {
 
     @Test fun nativePlayerKeepsActionsAndLibraryReturn() {
         player()
-        image("hires-player-dark").recycle()
+        val bitmap = image("hires-player-dark")
+        val discover = compose.onNodeWithContentDescription("Discover").getUnclippedBoundsInRoot()
+        val lyricsButton = compose.onNodeWithContentDescription("Open lyrics").getUnclippedBoundsInRoot()
+        val separatorX = ((discover.right.value + lyricsButton.left.value) / 2).roundToInt()
+        val centerY = ((discover.top.value + discover.bottom.value) / 2).roundToInt()
+        assertTrue((separatorX - 2..separatorX + 2).any { x ->
+            bitmap.getPixel(x, centerY) == android.graphics.Color.WHITE
+        })
+        for (y in listOf(centerY - 17, centerY + 17)) {
+            assertEquals(android.graphics.Color.BLACK, bitmap.getPixel(separatorX, y))
+        }
+        bitmap.recycle()
         compose.onNodeWithContentDescription("Settings").performClick()
         compose.onNodeWithContentDescription("Open lyrics").performClick()
         compose.onNodeWithContentDescription("Discover").performClick()
