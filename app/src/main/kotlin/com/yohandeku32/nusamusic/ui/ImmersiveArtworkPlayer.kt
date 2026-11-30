@@ -1,5 +1,6 @@
 package com.yohandeku32.nusamusic.ui
 
+import android.os.Build
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onSizeChanged
@@ -115,8 +117,6 @@ internal fun ImmersiveArtworkPlayer(
     var navigationPillBounds by remember { mutableStateOf<Rect?>(null) }
     var discoverButtonBounds by remember { mutableStateOf<Rect?>(null) }
     val artistLift = remember { Animatable(0f) }
-    // Both content sources are recorded beneath the same small glass
-    // controls: current-player artwork and the currently visible portal.
     var portalSettled by remember { mutableStateOf(false) }
     val dragScope = rememberCoroutineScope()
     var dragActive by remember { mutableStateOf(false) }
@@ -131,6 +131,11 @@ internal fun ImmersiveArtworkPlayer(
     // of waiting for LaunchedEffect to mount the portal a frame later.
     val portalVisible = overlayOpen || portalMounted
     val presentingLibrary = if (overlayOpen) libraryOpen else lastOverlayIsLibrary
+    val useLibraryGlass = liquidGlassEnabled && presentingLibrary && portalVisible
+    val libraryBackdrop = if (useLibraryGlass && portalSettled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val layer = rememberGraphicsLayer()
+        remember(layer) { LibraryGlassBackdrop(layer) }
+    } else null
     LaunchedEffect(discoveryOpen, libraryOpen) {
         if (overlayOpen) {
             dragActive = false
@@ -573,7 +578,9 @@ internal fun ImmersiveArtworkPlayer(
                                 .coerceAtLeast(0f).toDp() + 12.dp
                         }.coerceAtLeast(24.dp)
                     } else 96.dp
-                    libraryContent(portalSettled, libraryBottomPadding)
+                    Box(libraryBackdrop?.capture(Modifier.fillMaxSize()) ?: Modifier.fillMaxSize()) {
+                        libraryContent(portalSettled, libraryBottomPadding)
+                    }
                 }
                 else discoveryContent(portalSettled)
             },
@@ -597,6 +604,8 @@ internal fun ImmersiveArtworkPlayer(
                 lyricsOpen = lyricsOpen,
                 libraryOpen = libraryOpen,
                 discoveryOpen = discoveryOpen,
+                useLibraryGlass = useLibraryGlass,
+                libraryBackdrop = libraryBackdrop,
                 liquidGlassEnabled = liquidGlassEnabled,
                 hasSong = hasSong,
                 onDiscoverPositioned = { coordinates ->
@@ -623,6 +632,8 @@ private fun ImmersiveOverlayActionPill(
     lyricsOpen: Boolean,
     libraryOpen: Boolean,
     discoveryOpen: Boolean,
+    useLibraryGlass: Boolean,
+    libraryBackdrop: LibraryGlassBackdrop?,
     liquidGlassEnabled: Boolean,
     hasSong: Boolean,
     onDiscoverPositioned: (LayoutCoordinates) -> Unit,
@@ -632,10 +643,15 @@ private fun ImmersiveOverlayActionPill(
     onHome: () -> Unit,
     onSettings: () -> Unit
 ) {
+    val material = if (useLibraryGlass) {
+        Modifier.libraryNavigationGlass(lightMode, libraryBackdrop)
+    } else {
+        Modifier.immersiveGlassPill(lightMode = lightMode)
+    }
     Row(
         modifier = Modifier.absoluteOffset { IntOffset(anchorX.roundToInt(), anchorY.roundToInt()) }
             .size(fullWidth, 56.dp)
-            .immersiveGlassPill(lightMode = lightMode),
+            .then(material),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly
     ) {
