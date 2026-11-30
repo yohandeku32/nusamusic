@@ -1,6 +1,5 @@
 package com.yohandeku32.nusamusic.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,10 +42,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -57,7 +56,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -116,14 +114,8 @@ internal fun ImmersiveArtworkPlayer(
 ) {
     var playerBounds by remember { mutableStateOf<Rect?>(null) }
     var navigationPillBounds by remember { mutableStateOf<Rect?>(null) }
-    var artistButtonBounds by remember { mutableStateOf<Rect?>(null) }
-    // One predictable, non-overshooting timeline moves BOTH the circle and
-    // the four-action pill. Read Animatable only in draw/placement modifiers;
-    // do not recompose the expensive artwork/player on every animation frame.
+    var discoverButtonBounds by remember { mutableStateOf<Rect?>(null) }
     val artistLift = remember { Animatable(0f) }
-    // Animate the navigation bar independently and read its value only in
-    // draw/placement/measure blocks: no per-frame player recomposition.
-    val pillExpansion = remember { Animatable(0f) }
     // Both content sources are recorded beneath the same small glass
     // controls: current-player artwork and the currently visible portal.
     var portalSettled by remember { mutableStateOf(false) }
@@ -146,9 +138,6 @@ internal fun ImmersiveArtworkPlayer(
             lastOverlayIsLibrary = libraryOpen
             portalMounted = true
             portalSettled = false
-            launch {
-                pillExpansion.animateTo(1f, tween(190, easing = FastOutSlowInEasing))
-            }
             // Start the animation immediately. Previously awaiting the next
             // frame added noticeable latency on Library taps; its expensive
             // metadata indexing is still deferred until the sheet settles.
@@ -162,9 +151,6 @@ internal fun ImmersiveArtworkPlayer(
             portalSettled = true
         } else {
             portalSettled = false
-            launch {
-                pillExpansion.animateTo(0f, tween(165, easing = FastOutSlowInEasing))
-            }
             // Continue closing from the actual finger position, not 100%.
             if (dragActive) {
                 artistLift.snapTo(dragFraction)
@@ -365,9 +351,6 @@ internal fun ImmersiveArtworkPlayer(
             }
         }
 
-        // The three-action navigation pill stays centered across transitions.
-        val actionPillWidth = if (lyricsEnabled) 176.dp else 128.dp
-
         val shuffleControl: @Composable () -> Unit = {
             ImmersiveAction(lightMode, Lucide.Shuffle,
                 if (shuffleEnabled) immersiveText("Acak aktif", "Shuffle on") else immersiveText("Acak nonaktif", "Shuffle off"),
@@ -512,60 +495,15 @@ internal fun ImmersiveArtworkPlayer(
                     )
                     if (!tightControls) repeatControl()
                 }
-                // Restore the original separate Artist profile circle beside
-                // the Lyrics/Library/Settings pill. Both are 56dp high and
-                // share the same measured row during transitions.
                 Spacer(Modifier.height(transportToPillGap + if (wide) 0.dp else 12.dp))
-                Row(
-                    Modifier.align(Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        Modifier.size(56.dp).onGloballyPositioned { coordinates ->
+                Spacer(
+                    Modifier.align(Alignment.CenterHorizontally)
+                        .size(navigationWidth, 56.dp)
+                        .onGloballyPositioned { coordinates ->
                             val bounds = coordinates.boundsInRoot()
-                            if (artistButtonBounds != bounds) artistButtonBounds = bounds
-                        },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            Modifier.matchParentSize().graphicsLayer {
-                                alpha = (1f - shownProgress()).coerceIn(0f, 1f)
-                                // The pill expands 48dp. Shift both pieces
-                                // 24dp left to keep their combined group
-                                // visually centered throughout Library reveal.
-                                translationX = if (presentingLibrary) {
-                                    navigationProfileLeftPx(
-                                        0f, 48.dp.toPx(), pillExpansion.value
-                                    )
-                                } else 0f
-                            },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            ImmersiveNavigationSurface(
-                                radius = 50.dp,
-                                lightMode = lightMode,
-                                modifier = Modifier.matchParentSize()
-                            )
-                            ImmersiveAction(
-                                lightMode, NusaNavigationIcons.Discover,
-                                "Discover",
-                                onDiscovery, !discoveryOpen && !libraryOpen,
-                                iconSize = 25.dp,
-                                iconTint = if (lightMode) Color(0xFF171A20) else Color.White,
-                                liquidMotion = liquidGlassEnabled,
-                                inactiveAlpha = 1f, saltIcon = true
-                            )
+                            if (navigationPillBounds != bounds) navigationPillBounds = bounds
                         }
-                    }
-                    Spacer(
-                        Modifier.width(actionPillWidth).height(56.dp)
-                            .onGloballyPositioned { coordinates ->
-                                val bounds = coordinates.boundsInRoot()
-                                if (navigationPillBounds != bounds) navigationPillBounds = bounds
-                            }
-                    )
-                }
+                )
                 }
             }
         }
@@ -588,7 +526,7 @@ internal fun ImmersiveArtworkPlayer(
         ImmersiveArtistPortal(
             open = overlayOpen,
             progress = shownProgress,
-            source = artistButtonBounds ?: navigationPillBounds,
+            source = discoverButtonBounds ?: navigationPillBounds,
             host = playerBounds,
             topInsetPx = with(density) { topInset.toPx() },
             onClose = if (presentingLibrary) onLibraryClose else onDiscoveryClose,
@@ -616,9 +554,7 @@ internal fun ImmersiveArtworkPlayer(
             swipeFromHeaderOnly = presentingLibrary,
             profile = {
                 if (presentingLibrary) {
-                    val navigationTop = listOfNotNull(
-                        navigationPillBounds?.top, artistButtonBounds?.top
-                    ).minOrNull()
+                    val navigationTop = navigationPillBounds?.top
                     val hostBounds = playerBounds
                     val libraryBottomPadding = if (navigationTop != null && hostBounds != null) {
                         with(overlayDensity) {
@@ -635,52 +571,31 @@ internal fun ImmersiveArtworkPlayer(
         )
         }
 
-        // Library keeps the separate Artist circle visible above its sheet.
-        // Now Playing still supports the artwork's right-swipe gesture.
         val pill = navigationPillBounds
         val root = playerBounds
         if (pill != null && root != null) PlayerNavigationScaleHost(density, overlayDensity, shownProgress) {
             val navigationDensity = LocalDensity.current
-            val centerX = pill.left - root.left + with(density) { (actionPillWidth - 66.dp).toPx() / 2 }
-            val anchorX = centerX - with(navigationDensity) { (actionPillWidth - 66.dp).toPx() / 2 }
-            val anchorY = pill.top - root.top + with(density) { 28.dp.toPx() } -
-                with(navigationDensity) { 28.dp.toPx() }
-            if (presentingLibrary && portalVisible) {
-                Box(
-                    Modifier.offset {
-                        IntOffset(
-                            navigationProfileLeftPx(
-                                anchorX - 66.dp.toPx(), 48.dp.toPx(), pillExpansion.value
-                            ).roundToInt(),
-                            anchorY.roundToInt()
-                        )
-                    }.size(56.dp).graphicsLayer { alpha = shownProgress().coerceIn(0f, 1f) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    ImmersiveNavigationSurface(50.dp, lightMode, Modifier.matchParentSize())
-                    SolidNavigationOverlay(50.dp, shownProgress, Modifier.matchParentSize())
-                    ImmersiveAction(
-                        lightMode, NusaNavigationIcons.Discover, "Discover", onDiscovery, libraryOpen,
-                        iconSize = 25.dp, iconTint = Color.White,
-                        liquidMotion = liquidGlassEnabled, inactiveAlpha = 1f, saltIcon = true
-                    )
-                }
-            }
+            val pillWidth = with(density) { pill.width.toDp() }
+            val anchorX = pill.center.x - root.left - with(navigationDensity) { pillWidth.toPx() / 2 }
+            val anchorY = pill.center.y - root.top - with(navigationDensity) { 28.dp.toPx() }
             ImmersiveOverlayActionPill(
                 anchorX = anchorX,
                 anchorY = anchorY,
                 progress = shownProgress,
-                fullWidth = actionPillWidth,
-                widthExpansion = { pillExpansion.value },
+                fullWidth = pillWidth,
                 lyricsEnabled = lyricsEnabled,
                 lyricsOpen = lyricsOpen,
                 lightMode = lightMode,
                 libraryOpen = libraryOpen,
-                presentingLibrary = presentingLibrary && portalVisible,
-                overlayOpen = overlayOpen,
+                discoveryOpen = discoveryOpen,
                 showSolidPill = portalVisible,
                 liquidGlassEnabled = liquidGlassEnabled,
                 hasSong = hasSong,
+                onDiscoverPositioned = { coordinates ->
+                    val bounds = coordinates.boundsInRoot()
+                    if (!portalVisible && discoverButtonBounds != bounds) discoverButtonBounds = bounds
+                },
+                onDiscovery = onDiscovery,
                 onLyrics = onLyrics,
                 onLibrary = onLibrary,
                 onHome = onHome,
@@ -713,22 +628,21 @@ private fun ImmersiveOverlayActionPill(
     anchorY: Float,
     progress: () -> Float,
     fullWidth: Dp,
-    widthExpansion: () -> Float,
     lyricsEnabled: Boolean,
     lyricsOpen: Boolean,
     lightMode: Boolean,
     libraryOpen: Boolean,
-    presentingLibrary: Boolean,
-    overlayOpen: Boolean,
+    discoveryOpen: Boolean,
     showSolidPill: Boolean,
     liquidGlassEnabled: Boolean,
     hasSong: Boolean,
+    onDiscoverPositioned: (LayoutCoordinates) -> Unit,
+    onDiscovery: () -> Unit,
     onLyrics: () -> Unit,
     onLibrary: () -> Unit,
     onHome: () -> Unit,
     onSettings: () -> Unit
 ) {
-    val density = LocalDensity.current
     val iconColor by animateColorAsState(
         targetValue = if (showSolidPill) Color.White
             else if (lightMode) Color(0xFF171A20) else Color.White,
@@ -736,32 +650,8 @@ private fun ImmersiveOverlayActionPill(
         label = "frostedPillIconColor"
     )
     Box(
-        Modifier.offset {
-            // Keep navigation visually centered on BOTH overlays:
-            // - Library shows Artist + 10dp gap + widening pill as one group.
-            // - Artist hides its profile circle, so the pill itself centers.
-            // Distribute the 48dp pill growth equally left and right.
-            val left = navigationPillLeftPx(
-                originalLeft = anchorX,
-                expansionPx = 48.dp.toPx(),
-                profileWithGapPx = 66.dp.toPx(),
-                reveal = widthExpansion(),
-                artistOnly = showSolidPill && !presentingLibrary
-            )
-            IntOffset(left.roundToInt(), anchorY.roundToInt())
-        }.layout { measurable, constraints ->
-            // Measure only the tiny navigation bar, not the full player.
-            // Reading widthExpansion here avoids recomposing the artwork,
-            // transport and entire portal once per animation frame.
-            val expandedPx = (48.dp.toPx() *
-                widthExpansion().coerceIn(0f, 1f)).roundToInt()
-            val targetWidth = (fullWidth.roundToPx() + expandedPx).coerceIn(
-                constraints.minWidth, constraints.maxWidth
-            )
-            val targetHeight = 56.dp.roundToPx().coerceIn(constraints.minHeight, constraints.maxHeight)
-            val placeable = measurable.measure(Constraints.fixed(targetWidth, targetHeight))
-            layout(targetWidth, targetHeight) { placeable.placeRelative(0, 0) }
-        }
+        Modifier.absoluteOffset { IntOffset(anchorX.roundToInt(), anchorY.roundToInt()) }
+            .size(fullWidth, 56.dp)
     ) {
         ImmersiveNavigationSurface(
             radius = 100.dp,
@@ -780,13 +670,29 @@ private fun ImmersiveOverlayActionPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            if (lyricsEnabled) ImmersiveAction(
-                lightMode, Lucide.MessageSquareText,
-                if (lyricsOpen) immersiveText("Tutup lirik", "Close lyrics")
-                else immersiveText("Buka lirik", "Open lyrics"),
-                onLyrics, hasSong, active = lyricsOpen, iconSize = 23.dp,
-                iconTint = iconColor, liquidMotion = liquidGlassEnabled, saltIcon = true
-            )
+            Box(Modifier.onGloballyPositioned(onDiscoverPositioned)) {
+                ImmersiveAction(
+                    lightMode,
+                    if (discoveryOpen) SaltIcons.ArrowBack else NusaNavigationIcons.Discover,
+                    if (discoveryOpen) immersiveText("Kembali ke pemutar", "Back to Now Playing")
+                    else immersiveText("Jelajahi", "Discover"),
+                    if (discoveryOpen) onHome else onDiscovery,
+                    iconSize = if (discoveryOpen) 23.dp else 25.dp,
+                    iconTint = iconColor, liquidMotion = liquidGlassEnabled,
+                    inactiveAlpha = 1f, saltIcon = true
+                )
+            }
+            ImmersiveNavigationDivider(iconColor)
+            if (lyricsEnabled) {
+                ImmersiveAction(
+                    lightMode, Lucide.MessageSquareText,
+                    if (lyricsOpen) immersiveText("Tutup lirik", "Close lyrics")
+                    else immersiveText("Buka lirik", "Open lyrics"),
+                    onLyrics, hasSong, active = lyricsOpen, iconSize = 23.dp,
+                    iconTint = iconColor, liquidMotion = liquidGlassEnabled, saltIcon = true
+                )
+                ImmersiveNavigationDivider(iconColor)
+            }
             // A single stable 50dp slot morphs Library into the return arrow. Keeping
             // the same measured slot prevents the entire navigation row from
             // redistributing its icons in the middle of a page transition.
@@ -809,30 +715,21 @@ private fun ImmersiveOverlayActionPill(
                     liquidMotion = liquidGlassEnabled, saltIcon = true
                 )
             }
+            ImmersiveNavigationDivider(iconColor)
             ImmersiveAction(
                 lightMode, Lucide.Settings,
                 immersiveText("Pengaturan", "Settings"),
                 onSettings, iconSize = 23.dp, iconTint = iconColor,
                 liquidMotion = liquidGlassEnabled, saltIcon = true
             )
-            // Artist alone needs the additional Home action. Library
-            // already uses the first, fixed-width slot for its Home button.
-            AnimatedVisibility(
-                visible = overlayOpen && !libraryOpen,
-                enter = fadeIn(tween(110)),
-                exit = fadeOut(tween(90))
-            ) {
-                ImmersiveAction(
-                    lightMode, SaltIcons.ArrowBack,
-                    immersiveText("Kembali ke pemutar", "Back to Now Playing"),
-                    onHome, iconSize = 23.dp, iconTint = iconColor,
-                    liquidMotion = liquidGlassEnabled, saltIcon = true
-                )
-            }
         }
     }
 }
 
+@Composable
+private fun ImmersiveNavigationDivider(iconColor: Color) {
+    Spacer(Modifier.size(1.dp, 16.dp).background(iconColor.copy(alpha = 0.34f)))
+}
 
 /**
  * Filled SF-inspired transport silhouettes built into NusaMusic. This keeps
