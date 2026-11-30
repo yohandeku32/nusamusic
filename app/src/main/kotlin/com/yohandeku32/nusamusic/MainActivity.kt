@@ -187,6 +187,7 @@ import com.yohandeku32.nusamusic.ui.TurntableLabels
 import com.yohandeku32.nusamusic.ui.ImmersiveMusicLibrary
 import com.yohandeku32.nusamusic.ui.immersiveColors
 import com.yohandeku32.nusamusic.ui.ImmersiveArtworkPlayer
+import com.yohandeku32.nusamusic.ui.ImmersiveSliderTrackHeight
 import com.yohandeku32.nusamusic.ui.immersiveGlassPill
 import com.yohandeku32.nusamusic.ui.ImmersiveArtworkScene
 import com.yohandeku32.nusamusic.ui.ImmersiveArtistPage
@@ -4224,7 +4225,7 @@ private fun SimpleProgressBar(
             }
     ) {
         val y = size.height / 2f
-        val stroke = (if (immersive) 4.25.dp else 5.dp).toPx()
+        val stroke = (if (immersive) ImmersiveSliderTrackHeight else 5.dp).toPx()
         val startX = stroke / 2f
         val endX = (size.width - startX).coerceAtLeast(startX)
 
