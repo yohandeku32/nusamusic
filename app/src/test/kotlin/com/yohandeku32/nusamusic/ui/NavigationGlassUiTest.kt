@@ -164,13 +164,13 @@ class NavigationGlassUiTest {
         val bitmap = image("hires-player-dark")
         val discover = compose.onNodeWithContentDescription("Discover").getUnclippedBoundsInRoot()
         val lyricsButton = compose.onNodeWithContentDescription("Open lyrics").getUnclippedBoundsInRoot()
-        val separatorX = ((discover.right.value + lyricsButton.left.value) / 2).roundToInt()
+        val gapX = ((discover.right.value + lyricsButton.left.value) / 2).roundToInt()
         val centerY = ((discover.top.value + discover.bottom.value) / 2).roundToInt()
-        assertTrue((separatorX - 2..separatorX + 2).any { x ->
-            bitmap.getPixel(x, centerY) == android.graphics.Color.WHITE
-        })
-        for (y in listOf(centerY - 17, centerY + 17)) {
-            assertEquals(android.graphics.Color.BLACK, bitmap.getPixel(separatorX, y))
+        val platePixel = bitmap.getPixel(gapX, centerY - 17)
+        val plate = Color(platePixel)
+        assertTrue("Artwork color shows through the navigation", plate.red - plate.blue > 0.12f)
+        for (x in gapX - 2..gapX + 2) {
+            assertEquals("The space between icons has no separator", platePixel, bitmap.getPixel(x, centerY))
         }
         bitmap.recycle()
         compose.onNodeWithContentDescription("Settings").performClick()
