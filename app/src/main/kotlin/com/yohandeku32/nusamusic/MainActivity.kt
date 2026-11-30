@@ -2055,6 +2055,9 @@ private fun NusaMusicApp(
         context.getSharedPreferences("ui_preferences", android.content.Context.MODE_PRIVATE)
     }
     var playerScale by remember { mutableFloatStateOf(PlayerScalePreference.read(uiPrefs)) }
+    var immersiveVolumeSliderEnabled by remember(uiPrefs) {
+        mutableStateOf(uiPrefs.getBoolean("immersive_volume_slider_enabled", true))
+    }
     var miniLyricsEnabled by remember { mutableStateOf(com.yohandeku32.nusamusic.ui.MiniLyricsPreference.read(uiPrefs)) }
     var titleFontSize by remember {
         mutableStateOf(uiPrefs.getFloat("title_font_size", 34f))
@@ -2437,6 +2440,11 @@ private fun NusaMusicApp(
             }
 
             PlayerSettingsContent(
+                immersiveVolumeSliderEnabled = immersiveVolumeSliderEnabled,
+                onImmersiveVolumeSliderChange = { enabled ->
+                    immersiveVolumeSliderEnabled = enabled
+                    uiPrefs.edit().putBoolean("immersive_volume_slider_enabled", enabled).apply()
+                },
                 miniLyricsEnabled = miniLyricsEnabled,
                 onMiniLyricsChange = { enabled ->
                     miniLyricsEnabled = enabled
@@ -2759,6 +2767,8 @@ private fun NusaMusicApp(
                                     libraryOpen = libraryOverlayOpen,
                                     libraryLightMode = libraryLightMode,
                                     liquidGlassEnabled = liquidGlassEnabled,
+                                    showVolumeSlider = immersiveVolumeSliderEnabled,
+                                    volumeSliderActive = !showSettings && pagerState.settledPage == playerPage,
                                     glassArtworkColor = playerGlassArtworkColor,
                                     onLibraryClose = { libraryOverlayOpen = false },
                                     onHome = {
