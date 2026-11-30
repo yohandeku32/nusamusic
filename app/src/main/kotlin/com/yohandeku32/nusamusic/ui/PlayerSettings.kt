@@ -102,7 +102,9 @@ internal fun PlayerSettingsContent(
     playerScale: Float = 1f,
     onPlayerScaleChange: (Float) -> Unit = {},
     miniLyricsEnabled: Boolean = false,
-    onMiniLyricsChange: (Boolean) -> Unit = {}
+    onMiniLyricsChange: (Boolean) -> Unit = {},
+    immersiveVolumeSliderEnabled: Boolean = true,
+    onImmersiveVolumeSliderChange: (Boolean) -> Unit = {}
 ) {
     val colors = MaterialTheme.colorScheme
     val listState = rememberLazyListState()
@@ -256,6 +258,17 @@ internal fun PlayerSettingsContent(
                     SettingsDivider()
                     if (playerPresentationMode == PlayerPresentationMode.IMMERSIVE_ARTWORK) {
                         PlayerScaleSetting(playerScale, onPlayerScaleChange)
+                        SettingsDivider()
+                        SettingToggle(
+                            settingsText("Slider volume", "Volume slider"),
+                            settingsText(
+                                "Tampilkan kontrol volume di bawah tombol pemutar Immersive.",
+                                "Show volume control below the Immersive playback buttons."
+                            ),
+                            immersiveVolumeSliderEnabled,
+                            onImmersiveVolumeSliderChange,
+                            icon = Icons.Default.VolumeUp
+                        )
                         SettingsDivider()
                         SettingToggle(
                             settingsText("Daftar lagu terang", "Light song list"),

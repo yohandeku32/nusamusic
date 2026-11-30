@@ -110,7 +110,9 @@ internal fun ImmersiveArtworkPlayer(
     modifier: Modifier = Modifier,
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
     miniLyrics: (@Composable (Boolean) -> Unit)? = null,
-    onSwipeRight: () -> Unit = onDiscovery
+    onSwipeRight: () -> Unit = onDiscovery,
+    showVolumeSlider: Boolean = false,
+    volumeSliderActive: Boolean = true
 ) {
     var playerBounds by remember { mutableStateOf<Rect?>(null) }
     var navigationPillBounds by remember { mutableStateOf<Rect?>(null) }
@@ -495,7 +497,16 @@ internal fun ImmersiveArtworkPlayer(
                     )
                     if (!tightControls) repeatControl()
                 }
-                Spacer(Modifier.height(transportToPillGap + if (wide) 0.dp else 12.dp))
+                if (showVolumeSlider) {
+                    ImmersiveVolumeSlider(
+                        tint = transportInk,
+                        active = volumeSliderActive && !portalVisible,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Spacer(Modifier.height(
+                    if (showVolumeSlider) 6.dp else transportToPillGap + if (wide) 0.dp else 12.dp
+                ))
                 Spacer(
                     Modifier.align(Alignment.CenterHorizontally)
                         .size(navigationWidth, 56.dp)
@@ -666,7 +677,7 @@ private fun ImmersiveOverlayActionPill(
             )
         }
         Row(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().clip(RoundedCornerShape(100.dp)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
@@ -728,7 +739,7 @@ private fun ImmersiveOverlayActionPill(
 
 @Composable
 private fun ImmersiveNavigationDivider(iconColor: Color) {
-    Spacer(Modifier.size(1.dp, 16.dp).background(iconColor.copy(alpha = 0.34f)))
+    Spacer(Modifier.width(1.dp).fillMaxHeight().background(iconColor.copy(alpha = 0.34f)))
 }
 
 /**

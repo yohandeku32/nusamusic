@@ -19,7 +19,8 @@ internal object ImmersiveArtworkCache {
         override fun sizeOf(key: String, value: ImmersiveArtworkSnapshot) =
             (value.cover.byteCount + value.blur.byteCount) / 1024
     }
-    private fun key(song: Song) = if (song.albumId > 0L) "album:${song.albumId}" else "uri:${song.uri}"
+    // Bump this when the generated backdrop changes so startup doesn't restore an older blur.
+    private fun key(song: Song) = if (song.albumId > 0L) "v2:album:${song.albumId}" else "v2:uri:${song.uri}"
     private fun disk(context: Context) = ImmersiveArtworkDiskCache(File(context.filesDir, "immersive_launch_preview.zip"))
 
     fun cached(song: Song): ImmersiveArtworkSnapshot? = memory.get(key(song))
