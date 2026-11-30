@@ -212,6 +212,7 @@ internal fun ImmersiveArtworkPlayer(
         }
         val progressToTransportGap = (transportGap - 8.dp).coerceAtLeast(8.dp)
         val transportToPillGap = transportGap * 2 - progressToTransportGap
+        val volumeNavigationLift = if (showVolumeSlider) 12.dp else 0.dp
         var controlsHeightPx by remember { mutableIntStateOf(0) }
         val controlsHeight = with(density) { controlsHeightPx.toDp() }
         var transportHeightPx by remember { mutableIntStateOf(0) }
@@ -505,7 +506,8 @@ internal fun ImmersiveArtworkPlayer(
                     )
                 }
                 Spacer(Modifier.height(
-                    if (showVolumeSlider) 6.dp else transportToPillGap + if (wide) 0.dp else 12.dp
+                    if (showVolumeSlider) 6.dp + volumeNavigationLift
+                    else transportToPillGap + if (wide) 0.dp else 12.dp
                 ))
                 Spacer(
                     Modifier.align(Alignment.CenterHorizontally)
@@ -521,12 +523,12 @@ internal fun ImmersiveArtworkPlayer(
 
         if (wide) {
             Box(Modifier.align(Alignment.CenterEnd).width(controlsWidth).fillMaxHeight()
-                .padding(top = 68.dp).verticalScroll(rememberScrollState())) {
+                .padding(top = 68.dp - volumeNavigationLift).verticalScroll(rememberScrollState())) {
                 foreground()
             }
         } else if (maxHeight < 560.dp || density.fontScale > 1.35f || tightControls) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                Spacer(Modifier.height(maxOf(180.dp, viewportHeight * 0.35f)))
+                Spacer(Modifier.height(maxOf(180.dp, viewportHeight * 0.35f) - volumeNavigationLift))
                 foreground()
             }
         } else {
@@ -592,14 +594,11 @@ internal fun ImmersiveArtworkPlayer(
             ImmersiveOverlayActionPill(
                 anchorX = anchorX,
                 anchorY = anchorY,
-                progress = shownProgress,
                 fullWidth = pillWidth,
                 lyricsEnabled = lyricsEnabled,
                 lyricsOpen = lyricsOpen,
-                lightMode = lightMode,
                 libraryOpen = libraryOpen,
                 discoveryOpen = discoveryOpen,
-                showSolidPill = portalVisible,
                 liquidGlassEnabled = liquidGlassEnabled,
                 hasSong = hasSong,
                 onDiscoverPositioned = { coordinates ->
@@ -616,35 +615,15 @@ internal fun ImmersiveArtworkPlayer(
     }
 }
 
-/**
- * Solid only at full portal reveal; transparency is draw-layer only,
- * preserving the compositional layout and Home's Hi-Res material.
- */
-@Composable
-private fun SolidNavigationOverlay(
-    radius: Dp,
-    progress: () -> Float,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier.graphicsLayer { alpha = solidNavigationReveal(progress()) }
-            .clip(RoundedCornerShape(radius))
-            .background(Color.Black)
-    )
-}
-
 @Composable
 private fun ImmersiveOverlayActionPill(
     anchorX: Float,
     anchorY: Float,
-    progress: () -> Float,
     fullWidth: Dp,
     lyricsEnabled: Boolean,
     lyricsOpen: Boolean,
-    lightMode: Boolean,
     libraryOpen: Boolean,
     discoveryOpen: Boolean,
-    showSolidPill: Boolean,
     liquidGlassEnabled: Boolean,
     hasSong: Boolean,
     onDiscoverPositioned: (LayoutCoordinates) -> Unit,
@@ -654,92 +633,77 @@ private fun ImmersiveOverlayActionPill(
     onHome: () -> Unit,
     onSettings: () -> Unit
 ) {
-    val iconColor by animateColorAsState(
-        targetValue = if (showSolidPill) Color.White
-            else if (lightMode) Color(0xFF171A20) else Color.White,
-        animationSpec = tween(390, easing = FastOutSlowInEasing),
-        label = "frostedPillIconColor"
-    )
-    Box(
-        Modifier.absoluteOffset { IntOffset(anchorX.roundToInt(), anchorY.roundToInt()) }
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier = Modifier.absoluteOffset { IntOffset(anchorX.roundToInt(), anchorY.roundToInt()) }
             .size(fullWidth, 56.dp)
+            .clip(shape)
+            .background(Color.Black)
+            .border(1.dp, Color.White.copy(alpha = 0.12f), shape),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceEvenly
     ) {
-        ImmersiveNavigationSurface(
-            radius = 100.dp,
-            lightMode = lightMode,
-            modifier = Modifier.matchParentSize()
-        )
-        if (showSolidPill) {
-            SolidNavigationOverlay(
-                radius = 100.dp,
-                progress = progress,
-                modifier = Modifier.matchParentSize()
+        Box(Modifier.onGloballyPositioned(onDiscoverPositioned)) {
+            ImmersiveAction(
+                lightMode = false,
+                if (discoveryOpen) SaltIcons.ArrowBack else NusaNavigationIcons.Discover,
+                if (discoveryOpen) immersiveText("Kembali ke pemutar", "Back to Now Playing")
+                else immersiveText("Jelajahi", "Discover"),
+                if (discoveryOpen) onHome else onDiscovery,
+                iconSize = if (discoveryOpen) 23.dp else 25.dp,
+                liquidMotion = liquidGlassEnabled,
+                inactiveAlpha = 1f, saltIcon = true
             )
         }
-        Row(
-            Modifier.fillMaxSize().clip(RoundedCornerShape(100.dp)),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            Box(Modifier.onGloballyPositioned(onDiscoverPositioned)) {
-                ImmersiveAction(
-                    lightMode,
-                    if (discoveryOpen) SaltIcons.ArrowBack else NusaNavigationIcons.Discover,
-                    if (discoveryOpen) immersiveText("Kembali ke pemutar", "Back to Now Playing")
-                    else immersiveText("Jelajahi", "Discover"),
-                    if (discoveryOpen) onHome else onDiscovery,
-                    iconSize = if (discoveryOpen) 23.dp else 25.dp,
-                    iconTint = iconColor, liquidMotion = liquidGlassEnabled,
-                    inactiveAlpha = 1f, saltIcon = true
-                )
-            }
-            ImmersiveNavigationDivider(iconColor)
-            if (lyricsEnabled) {
-                ImmersiveAction(
-                    lightMode, Lucide.MessageSquareText,
-                    if (lyricsOpen) immersiveText("Tutup lirik", "Close lyrics")
-                    else immersiveText("Buka lirik", "Open lyrics"),
-                    onLyrics, hasSong, active = lyricsOpen, iconSize = 23.dp,
-                    iconTint = iconColor, liquidMotion = liquidGlassEnabled, saltIcon = true
-                )
-                ImmersiveNavigationDivider(iconColor)
-            }
-            // A single stable 50dp slot morphs Library into the return arrow. Keeping
-            // the same measured slot prevents the entire navigation row from
-            // redistributing its icons in the middle of a page transition.
-            Crossfade(
-                targetState = libraryOpen,
-                animationSpec = tween(95),
-                label = "navigationLibraryHomeGlyph"
-            ) { showingLibraryHome ->
-                ImmersiveAction(
-                    lightMode,
-                    if (showingLibraryHome)
-                        SaltIcons.ArrowBack
-                    else NusaNavigationIcons.Library,
-                    if (showingLibraryHome)
-                        immersiveText("Kembali ke pemutar", "Back to Now Playing")
-                    else immersiveText("Perpustakaan", "Library"),
-                    if (showingLibraryHome) onHome else onLibrary,
-                    enabled = showingLibraryHome == libraryOpen,
-                    iconSize = 23.dp, iconTint = iconColor,
-                    liquidMotion = liquidGlassEnabled, saltIcon = true
-                )
-            }
-            ImmersiveNavigationDivider(iconColor)
+        ImmersiveNavigationDivider()
+        if (lyricsEnabled) {
             ImmersiveAction(
-                lightMode, Lucide.Settings,
-                immersiveText("Pengaturan", "Settings"),
-                onSettings, iconSize = 23.dp, iconTint = iconColor,
+                lightMode = false, Lucide.MessageSquareText,
+                if (lyricsOpen) immersiveText("Tutup lirik", "Close lyrics")
+                else immersiveText("Buka lirik", "Open lyrics"),
+                onLyrics, hasSong, active = lyricsOpen, iconSize = 23.dp,
+                liquidMotion = liquidGlassEnabled, saltIcon = true
+            )
+            ImmersiveNavigationDivider()
+        }
+        // A single stable 50dp slot morphs Library into the return arrow. Keeping
+        // the same measured slot prevents the entire navigation row from
+        // redistributing its icons in the middle of a page transition.
+        Crossfade(
+            targetState = libraryOpen,
+            animationSpec = tween(95),
+            label = "navigationLibraryHomeGlyph"
+        ) { showingLibraryHome ->
+            ImmersiveAction(
+                lightMode = false,
+                if (showingLibraryHome)
+                    SaltIcons.ArrowBack
+                else NusaNavigationIcons.Library,
+                if (showingLibraryHome)
+                    immersiveText("Kembali ke pemutar", "Back to Now Playing")
+                else immersiveText("Perpustakaan", "Library"),
+                if (showingLibraryHome) onHome else onLibrary,
+                enabled = showingLibraryHome == libraryOpen,
+                iconSize = 23.dp,
                 liquidMotion = liquidGlassEnabled, saltIcon = true
             )
         }
+        ImmersiveNavigationDivider()
+        ImmersiveAction(
+            lightMode = false, Lucide.Settings,
+            immersiveText("Pengaturan", "Settings"),
+            onSettings, iconSize = 23.dp,
+            liquidMotion = liquidGlassEnabled, saltIcon = true
+        )
     }
 }
 
 @Composable
-private fun ImmersiveNavigationDivider(iconColor: Color) {
-    Spacer(Modifier.width(1.dp).fillMaxHeight().background(iconColor.copy(alpha = 0.34f)))
+private fun ImmersiveNavigationDivider() {
+    Spacer(
+        Modifier.size(1.5.dp, 22.dp)
+            .background(Color.White, RoundedCornerShape(50))
+    )
 }
 
 /**
