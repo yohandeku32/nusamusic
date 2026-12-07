@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
@@ -207,11 +208,15 @@ class NavigationGlassUiTest {
             swipeDown(startY = 102f, endY = 325f)
         }
         settle()
-        compose.onNodeWithText("Library").assertIsSelected()
-        compose.onNodeWithContentDescription("Expand player").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Library").assertIsSelected()
+        compose.onNodeWithContentDescription("Open lyrics").assertDoesNotExist()
+        val artwork = compose.onNodeWithContentDescription("Expand player").getUnclippedBoundsInRoot()
+        val discover = compose.onNodeWithContentDescription("Discover").getUnclippedBoundsInRoot()
+        assertTrue(artwork.right < discover.left)
+        assertEquals((artwork.top + artwork.bottom).value, (discover.top + discover.bottom).value, 2f)
         compose.onAllNodesWithContentDescription("Play").onLast().performClick()
         compose.onAllNodesWithContentDescription("Next").onLast().performClick()
-        compose.onNodeWithText("Search").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         assertEquals(1, miniPlaybackTaps)
         assertEquals(1, miniNextTaps)
         assertEquals(1, miniSearchTaps)
@@ -219,6 +224,23 @@ class NavigationGlassUiTest {
         compose.onNodeWithContentDescription("Expand player").performClick()
         settle()
         compose.onNodeWithContentDescription("Expand player").assertDoesNotExist()
+    }
+
+    @Test fun navigationWidensDuringDragAndReturnsWhenSwipeIsCancelled() {
+        player(miniPlayer = true)
+        val nav = compose.onNodeWithContentDescription("Settings")
+        val original = nav.getUnclippedBoundsInRoot()
+        val player = compose.onNodeWithTag("navigation-preview")
+        player.performTouchInput {
+            down(Offset(centerX, 102f))
+            moveTo(Offset(centerX, 159f))
+        }
+        val duringDrag = nav.getUnclippedBoundsInRoot()
+        assertTrue(duringDrag.right > original.right)
+        player.performTouchInput { up() }
+        settle()
+        assertEquals(original, nav.getUnclippedBoundsInRoot())
+        compose.onNodeWithContentDescription("Open lyrics").assertIsDisplayed()
     }
 
     @Test fun legacyGlassPreferenceCannotReintroduceTheOpaqueLayer() {
