@@ -241,7 +241,7 @@ class NavigationGlassUiTest {
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
         val duringDrag = artwork.getUnclippedBoundsInRoot()
-        assertTrue("Artwork scales before the finger is lifted", duringDrag.width < original.width)
+        assertTrue("Artwork scales before the finger is lifted", (duringDrag.right - duringDrag.left) < (original.right - original.left))
         assertTrue("Artwork follows the finger down", duringDrag.top > original.top)
 
         player.performTouchInput { up() }
