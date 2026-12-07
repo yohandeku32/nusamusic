@@ -264,7 +264,11 @@ internal fun ImmersiveArtworkPlayer(
         // More breathing room at both edges without changing icon scale.
         val controlsViewport = ((if (wide) controlsWidth else maxWidth) - insetWidth).coerceAtLeast(0.dp)
         val tightControls = controlsViewport < 312.dp
-        val navigationWidth = if (lyricsEnabled) 242.dp else 194.dp
+        val navigationWidth = if (miniPlayerArtwork == null) {
+            if (lyricsEnabled) 242.dp else 194.dp
+        } else {
+            if (lyricsEnabled) 132.dp else 76.dp
+        }
         val horizontal = if (tightControls) ((controlsViewport - navigationWidth) / 2)
             .coerceIn(0.dp, 12.dp) else if (wide) 20.dp else if (compact) 24.dp else 28.dp
         // Lift the entire Now Playing stack, INCLUDING the lower action pill.
@@ -775,7 +779,11 @@ private fun ImmersiveOverlayActionPill(
     val actionWidth = lerpDp(50.dp, miniActionSize, miniReveal)
     val lyricsVisibility = (1f - miniReveal * 2.5f).coerceIn(0f, 1f)
     val lyricsWidth = if (lyricsEnabled) 50.dp * lyricsVisibility else 0.dp
-    val libraryActionVisibility = if (hideLibraryActions) 1f - miniReveal else 1f
+    val libraryActionVisibility = when {
+        miniPlayer == null -> 1f
+        hideLibraryActions -> 0f
+        else -> miniReveal
+    }
     val libraryActionWidth = actionWidth * libraryActionVisibility
     val discoverVisibility = if (miniPlayer != null) 1f - miniReveal else 1f
     val discoverWidth = actionWidth * discoverVisibility

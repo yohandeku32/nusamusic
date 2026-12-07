@@ -2797,17 +2797,12 @@ private fun NusaMusicApp(
                                             onScanMusic = onScanMusic,
                                             onRequestPermission = onRequestPermission,
                                             onChooseMusicFolder = onSelectMusicFolder,
-                                            artwork = { track, tileModifier, settled, index ->
+                                            artwork = { track, tileModifier, settled, _ ->
                                                 ArtworkView(
                                                     song = track,
                                                     maxSizePx = 144,
-                                                    // Cached album thumbnails are available
-                                                    // instantly; defer misses until the
-                                                    // Library entrance finishes. Stagger
-                                                    // each visible row to avoid frame spikes.
                                                     loadAllowed = settled,
-                                                    loadDelayMs = 40L +
-                                                        (index.coerceIn(0, 12) * 28L),
+                                                    loadDelayMs = 64L,
                                                     grainOverlay = false,
                                                     modifier = tileModifier
                                                 )
@@ -5532,11 +5527,7 @@ private fun ArtworkView(
         }
         // Track rows that previously had no embedded image must not reopen
         // the file and resample it every time LazyColumn recycles them.
-        if (song != null && ArtworkLoader.isMissingCached(
-                song.uri, maxSizePx,
-                song.albumId.takeIf { it > 0L }?.toString()
-            )
-        ) {
+        if (song != null && ArtworkLoader.isMissingCached(song.uri)) {
             bitmap = null
             return@LaunchedEffect
         }
