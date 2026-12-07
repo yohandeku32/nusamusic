@@ -229,22 +229,27 @@ class NavigationGlassUiTest {
         compose.onNodeWithContentDescription("Expand player").assertDoesNotExist()
     }
 
-    @Test fun fullPlayerShrinksWithTheFingerAndRestoresAfterAShortSwipe() {
+    @Test fun fullPlayerShrinksWithTheFingerAndRestoresAfterReversingTheSwipe() {
         player(miniPlayer = true)
         val artwork = compose.onNodeWithTag("full-player-artwork")
         val original = artwork.fetchSemanticsNode().boundsInRoot
         val player = compose.onNodeWithTag("navigation-preview")
         player.performTouchInput {
             down(Offset(centerX, 102f))
-            moveTo(Offset(centerX, 159f))
+            for (y in listOf(128f, 152f, 180f, 208f, 235f)) {
+                moveTo(Offset(centerX, y))
+            }
         }
-        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeBy(100)
         compose.waitForIdle()
         val duringDrag = artwork.fetchSemanticsNode().boundsInRoot
         assertTrue("Artwork scales before the finger is lifted", duringDrag.width < original.width)
         assertTrue("Artwork follows the finger down", duringDrag.top > original.top)
 
-        player.performTouchInput { up() }
+        player.performTouchInput {
+            moveTo(Offset(centerX, 130f))
+            up()
+        }
         settle()
         assertEquals(original, artwork.fetchSemanticsNode().boundsInRoot)
         compose.onNodeWithContentDescription("Open lyrics").assertIsDisplayed()
