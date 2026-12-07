@@ -42,6 +42,9 @@ class NavigationGlassUiTest {
     private var settings = 0
     private var lyrics = 0
     private var discoveries = 0
+    private var miniPlaybackTaps = 0
+    private var miniNextTaps = 0
+    private var miniSearchTaps = 0
 
     @Before fun english() { Locale.setDefault(Locale.ENGLISH) }
     @After fun restore() { Locale.setDefault(previousLocale) }
@@ -59,7 +62,14 @@ class NavigationGlassUiTest {
         settle()
     }
 
-    private fun player(light: Boolean = false, width: Int = 411, height: Int = 800, fontScale: Float = 1f, hasSong: Boolean = true) {
+    private fun player(
+        light: Boolean = false,
+        width: Int = 411,
+        height: Int = 800,
+        fontScale: Float = 1f,
+        hasSong: Boolean = true,
+        miniPlayer: Boolean = false
+    ) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
@@ -69,7 +79,12 @@ class NavigationGlassUiTest {
                         titleFontFamily = FontFamily.Serif, titleFontSize = 34f,
                         hasSong = hasSong, isPlaying = false, lightMode = light, isFavorite = false,
                         shuffleEnabled = false, repeatMode = 0, lyricsOpen = false, lyricsEnabled = true,
-                        onPlayPause = {}, onPrevious = {}, onNext = {}, onShuffle = {}, onRepeat = {}, onFavorite = {},
+                        onPlayPause = { miniPlaybackTaps++ }, onPrevious = {}, onNext = { miniNextTaps++ },
+                        onShuffle = {}, onRepeat = {}, onFavorite = {},
+                        miniPlayerArtwork = if (miniPlayer) ({ artworkModifier ->
+                            Box(artworkModifier.background(Color.DarkGray))
+                        }) else null,
+                        onSearchLibrary = { miniSearchTaps++ },
                         onLyrics = { lyrics++ }, onDiscovery = { discoveries++ }, onLibrary = { library.value = true },
                         onHome = { library.value = false }, onLibraryClose = { library.value = false },
                         libraryOpen = library.value, libraryLightMode = light,
@@ -184,6 +199,26 @@ class NavigationGlassUiTest {
         compose.onNodeWithContentDescription("Back to Now Playing").performClick()
         settle()
         compose.onNodeWithContentDescription("Library").assertIsDisplayed()
+    }
+
+    @Test fun downwardSwipeOpensLibraryWithMiniPlayerAndKeepsPlaybackControls() {
+        player(miniPlayer = true)
+        compose.onNodeWithTag("navigation-preview").performTouchInput {
+            swipeDown(startY = 102f, endY = 325f)
+        }
+        settle()
+        compose.onNodeWithText("Library").assertIsSelected()
+        compose.onNodeWithContentDescription("Expand player").assertIsDisplayed()
+        compose.onAllNodesWithContentDescription("Play").onLast().performClick()
+        compose.onAllNodesWithContentDescription("Next").onLast().performClick()
+        compose.onNodeWithText("Search").performClick()
+        assertEquals(1, miniPlaybackTaps)
+        assertEquals(1, miniNextTaps)
+        assertEquals(1, miniSearchTaps)
+        image("immersive-mini-player").recycle()
+        compose.onNodeWithContentDescription("Expand player").performClick()
+        settle()
+        compose.onNodeWithContentDescription("Expand player").assertDoesNotExist()
     }
 
     @Test fun legacyGlassPreferenceCannotReintroduceTheOpaqueLayer() {
