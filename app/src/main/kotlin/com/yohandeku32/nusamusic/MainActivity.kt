@@ -2798,6 +2798,7 @@ private fun NusaMusicApp(
                                             onReturnToPlayer = { libraryOverlayOpen = false },
                                             searchRequested = librarySearchRequested,
                                             onSearchRequestHandled = { librarySearchRequested = false },
+                                            onOpenSettings = { showSettings = true },
                                             onPlay = onPlay,
                                             onPlayNext = onPlayNext,
                                             onDeleteSong = onDeleteSong,

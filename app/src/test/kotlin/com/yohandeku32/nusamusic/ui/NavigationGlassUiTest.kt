@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
@@ -183,8 +184,7 @@ class NavigationGlassUiTest {
         val gapX = ((discover.right.value + lyricsButton.left.value) / 2).roundToInt()
         val centerY = ((discover.top.value + discover.bottom.value) / 2).roundToInt()
         val platePixel = bitmap.getPixel(gapX, centerY - 17)
-        val plate = Color(platePixel)
-        assertTrue("Artwork color shows through the navigation", plate.red - plate.blue > 0.12f)
+        assertEquals("Full player navigation is icon-only", background.value.toArgb(), platePixel)
         for (x in gapX - 2..gapX + 2) {
             assertEquals("The space between icons has no separator", platePixel, bitmap.getPixel(x, centerY))
         }
@@ -208,7 +208,8 @@ class NavigationGlassUiTest {
             swipeDown(startY = 102f, endY = 325f)
         }
         settle()
-        compose.onNodeWithContentDescription("Library").assertIsSelected()
+        compose.onNodeWithContentDescription("Library").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Settings").assertDoesNotExist()
         compose.onNodeWithContentDescription("Open lyrics").assertDoesNotExist()
         val artwork = compose.onNodeWithContentDescription("Expand player").getUnclippedBoundsInRoot()
         val discover = compose.onNodeWithContentDescription("Discover").getUnclippedBoundsInRoot()
@@ -226,20 +227,34 @@ class NavigationGlassUiTest {
         compose.onNodeWithContentDescription("Expand player").assertDoesNotExist()
     }
 
-    @Test fun navigationWidensDuringDragAndReturnsWhenSwipeIsCancelled() {
+    @Test fun fullPlayerShrinksWithTheFingerAndRestoresAfterReversingTheSwipe() {
         player(miniPlayer = true)
-        val nav = compose.onNodeWithContentDescription("Settings")
-        val original = nav.getUnclippedBoundsInRoot()
+        val original = image()
+        assertEquals(original.getPixel(3, 300), original.getPixel(original.width / 2, 300))
         val player = compose.onNodeWithTag("navigation-preview")
         player.performTouchInput {
             down(Offset(centerX, 102f))
-            moveTo(Offset(centerX, 159f))
+            for (y in listOf(128f, 152f, 180f, 208f, 235f)) {
+                moveTo(Offset(centerX, y))
+            }
         }
-        val duringDrag = nav.getUnclippedBoundsInRoot()
-        assertTrue(duringDrag.right > original.right)
-        player.performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(100)
+        compose.waitForIdle()
+        val duringDrag = image()
+        val edge = Color(duringDrag.getPixel(3, 300))
+        val center = Color(duringDrag.getPixel(duringDrag.width / 2, 300))
+        assertTrue("Dragging exposes the background beside the artwork", center.red > edge.red + 0.05f)
+        duringDrag.recycle()
+
+        player.performTouchInput {
+            moveTo(Offset(centerX, 130f))
+            up()
+        }
         settle()
-        assertEquals(original, nav.getUnclippedBoundsInRoot())
+        val restored = image()
+        assertArrayEquals(pixels(original), pixels(restored))
+        original.recycle()
+        restored.recycle()
         compose.onNodeWithContentDescription("Open lyrics").assertIsDisplayed()
     }
 

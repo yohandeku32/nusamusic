@@ -183,8 +183,8 @@ internal fun ImmersiveArtworkPlayer(
     val minimizeGesture = if (miniPlayerArtwork != null && !portalVisible && !lyricsOpen) {
         Modifier.pointerInput(Unit) {
             val threshold = 64.dp.toPx()
-            val dragTravel = 190.dp.toPx()
             awaitEachGesture {
+                val dragTravel = (size.height * 0.40f).coerceIn(180.dp.toPx(), 320.dp.toPx())
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 if (down.position.y > size.height * 0.55f) return@awaitEachGesture
                 var draggingDown = false
@@ -317,286 +317,299 @@ internal fun ImmersiveArtworkPlayer(
                 64.dp + addedTransportGap)
                 .coerceIn(maxHeight * 0.45f, maxHeight * 0.80f)
         val heroHeight by animateDpAsState(requestedHero, tween(220), label = "immersiveHeroHeight")
-        val minimizeMotion = if (miniPlayerArtwork != null && presentingLibrary && (portalVisible || previewingLibrary)) {
-            Modifier.graphicsLayer { translationY = shownProgress().coerceIn(0f, 1f) * 24.dp.toPx() }
-        } else Modifier
-        val glassBackdrop = if (liquidGlassEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val isCollapsing = miniPlayerArtwork != null && presentingLibrary && (portalVisible || previewingLibrary)
+        val minimizeMotion = Modifier.graphicsLayer {
+            val progress = if (isCollapsing) shownProgress().coerceIn(0f, 1f) else 0f
+            val scale = 1f - progress * 0.22f
+            scaleX = scale
+            scaleY = scale
+            translationY = size.height * 0.28f * progress
+            alpha = 1f - progress * progress
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp * progress)
+            clip = progress > 0f
+        }
+        val backdropLayer = if (liquidGlassEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             rememberGraphicsLayer()
         } else null
+        val glassBackdrop = backdropLayer.takeIf { portalVisible || previewingLibrary }
         Box(Modifier.fillMaxSize().captureNavigationBackdrop(glassBackdrop)) {
-            artwork(
-                Modifier.matchParentSize().then(minimizeMotion),
-                heroHeight, if (wide) (1f - controlsFraction + 0.06f) else 1f
-            )
-            // The artwork owns both horizontal gestures. The seek bar and
-            // playback controls are layered above this touch surface.
-            if (!portalVisible && !lyricsOpen) {
-                val openLibrary by androidx.compose.runtime.rememberUpdatedState(onLibrary)
-                val openArtist by androidx.compose.runtime.rememberUpdatedState(onSwipeRight)
-                Box(Modifier.matchParentSize().pointerInput(Unit) {
-                    var distance = 0f
-                    val thresholdPx = 72.dp.toPx()
-                    detectHorizontalDragGestures(
-                        onDragStart = { distance = 0f },
-                        onHorizontalDrag = { change, amount ->
-                            distance += amount
-                            change.consume()
-                        },
-                        onDragEnd = {
-                            when {
-                                distance <= -thresholdPx -> openLibrary()
-                                distance >= thresholdPx -> openArtist()
-                                else -> Unit
-                            }
-                        },
-                        onDragCancel = { distance = 0f }
-                    )
-                })
-            }
-            if (portalVisible) {
-                // Opaque full-screen black underlay, including BELOW the profile.
-                // No blurred cover or colored artwork can leak around the pill.
-                // The actual floating sheet is rendered over the playback controls.
-                Box(Modifier.matchParentSize()
-                    .graphicsLayer { alpha = shownProgress() }
-                    .background(
-                        if (presentingLibrary) immersiveColors(libraryLightMode).background
-                        else Color.Black
-                    ))
-            }
-
-            // Dedicated top composer instead of reflowing the large Now Playing
-            // title into smaller credits. Both fades are graphics layers only.
-            Column(
-                Modifier.align(Alignment.TopStart)
-                    .padding(start = horizontal, end = horizontal, top = targetHeaderTop)
-                    .graphicsLayer {
-                        alpha = lyricsTransition * (1f - shownProgress())
-                        translationY = (1f - lyricsTransition) * 8.dp.toPx()
-                    }
-            ) {
-                Text(
-                    text = "SONGWRITERS",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White.copy(alpha = 0.58f)
+            Box(Modifier.fillMaxSize().then(minimizeMotion)) {
+                artwork(
+                    Modifier.matchParentSize(),
+                    heroHeight, if (wide) (1f - controlsFraction + 0.06f) else 1f
                 )
-                Text(
-                    text = composerNames.ifBlank { "Unknown songwriter" },
-                    fontSize = if (compact) 11.sp else 12.sp,
-                    lineHeight = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White.copy(alpha = 0.90f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+                // The artwork owns both horizontal gestures. The seek bar and
+                // playback controls are layered above this touch surface.
+                if (!portalVisible && !lyricsOpen) {
+                    val openLibrary by androidx.compose.runtime.rememberUpdatedState(onLibrary)
+                    val openArtist by androidx.compose.runtime.rememberUpdatedState(onSwipeRight)
+                    Box(Modifier.matchParentSize().pointerInput(Unit) {
+                        var distance = 0f
+                        val thresholdPx = 72.dp.toPx()
+                        detectHorizontalDragGestures(
+                            onDragStart = { distance = 0f },
+                            onHorizontalDrag = { change, amount ->
+                                distance += amount
+                                change.consume()
+                            },
+                            onDragEnd = {
+                                when {
+                                    distance <= -thresholdPx -> openLibrary()
+                                    distance >= thresholdPx -> openArtist()
+                                    else -> Unit
+                                }
+                            },
+                            onDragCancel = { distance = 0f }
+                        )
+                    })
+                }
+                if (portalVisible && !isCollapsing) {
+                    // Opaque full-screen black underlay, including BELOW the profile.
+                    // No blurred cover or colored artwork can leak around the pill.
+                    // The actual floating sheet is rendered over the playback controls.
+                    Box(Modifier.matchParentSize()
+                        .graphicsLayer { alpha = shownProgress() }
+                        .background(
+                            if (presentingLibrary) immersiveColors(libraryLightMode).background
+                            else Color.Black
+                        ))
+                }
 
-            // Render lyrics above the artwork-derived ambient but BELOW the
-            // foreground controls. A delayed, gentle fade lets the album metadata
-            // start its smooth trip upward before lines come into focus.
-            if (lyricsEnabled && lyricsViewportHeight > 0.dp) {
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = showLyricsContent && lyricsViewportHeight > 0.dp,
-                    modifier = Modifier.align(if (wide) Alignment.TopStart else Alignment.TopCenter)
-                        .fillMaxWidth(if (wide) (1f - controlsFraction).coerceIn(0.42f, 0.75f) else 1f)
-                        // Slightly more breathing room than the previous
-                        // revision: 20dp outer + 16dp safe glyph inset = 36dp.
-                        // The glyph padding itself remains untouched for glow.
-                        .padding(start = 20.dp, end = 16.dp)
-                        .padding(top = lyricsViewportTop)
-                        .height(lyricsViewportHeight),
-                    // Only composite the existing lyric canvas: do not animate
-                    // its bounds or seek target while the viewport is created.
-                    enter = fadeIn(animationSpec = tween(240)),
-                    exit = fadeOut(animationSpec = tween(160))
+                // Dedicated top composer instead of reflowing the large Now Playing
+                // title into smaller credits. Both fades are graphics layers only.
+                Column(
+                    Modifier.align(Alignment.TopStart)
+                        .padding(start = horizontal, end = horizontal, top = targetHeaderTop)
+                        .graphicsLayer {
+                            alpha = lyricsTransition * (1f - shownProgress())
+                            translationY = (1f - lyricsTransition) * 8.dp.toPx()
+                        }
                 ) {
-                    Box(Modifier.fillMaxSize()) {
-                        // Reuse the existing synced lyrics, timing and follow-scroll.
-                        lyrics(Modifier.fillMaxSize())
+                    Text(
+                        text = "SONGWRITERS",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White.copy(alpha = 0.58f)
+                    )
+                    Text(
+                        text = composerNames.ifBlank { "Unknown songwriter" },
+                        fontSize = if (compact) 11.sp else 12.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White.copy(alpha = 0.90f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Render lyrics above the artwork-derived ambient but BELOW the
+                // foreground controls. A delayed, gentle fade lets the album metadata
+                // start its smooth trip upward before lines come into focus.
+                if (lyricsEnabled && lyricsViewportHeight > 0.dp) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showLyricsContent && lyricsViewportHeight > 0.dp,
+                        modifier = Modifier.align(if (wide) Alignment.TopStart else Alignment.TopCenter)
+                            .fillMaxWidth(if (wide) (1f - controlsFraction).coerceIn(0.42f, 0.75f) else 1f)
+                            // Slightly more breathing room than the previous
+                            // revision: 20dp outer + 16dp safe glyph inset = 36dp.
+                            // The glyph padding itself remains untouched for glow.
+                            .padding(start = 20.dp, end = 16.dp)
+                            .padding(top = lyricsViewportTop)
+                            .height(lyricsViewportHeight),
+                        // Only composite the existing lyric canvas: do not animate
+                        // its bounds or seek target while the viewport is created.
+                        enter = fadeIn(animationSpec = tween(240)),
+                        exit = fadeOut(animationSpec = tween(160))
+                    ) {
+                        Box(Modifier.fillMaxSize()) {
+                            // Reuse the existing synced lyrics, timing and follow-scroll.
+                            lyrics(Modifier.fillMaxSize())
+                        }
                     }
                 }
-            }
 
-            val shuffleControl: @Composable () -> Unit = {
-                ImmersiveAction(lightMode, Lucide.Shuffle,
-                    if (shuffleEnabled) immersiveText("Acak aktif", "Shuffle on") else immersiveText("Acak nonaktif", "Shuffle off"),
-                    onShuffle, hasSong, active = shuffleEnabled, iconSize = 25.dp,
-                    iconTint = transportInk, touchSize = if (compact) 48.dp else 50.dp)
-            }
-            val repeatControl: @Composable () -> Unit = {
-                ImmersiveAction(lightMode, if (repeatMode == 1) Lucide.Repeat1 else Lucide.Repeat,
-                    when (repeatMode) {
-                        1 -> immersiveText("Ulangi satu lagu", "Repeat one")
-                        2 -> immersiveText("Ulangi semua", "Repeat all")
-                        else -> immersiveText("Ulangi nonaktif", "Repeat off")
-                    }, onRepeat, hasSong, active = repeatMode != 0, iconSize = 25.dp,
-                    iconTint = transportInk, touchSize = if (compact) 48.dp else 50.dp)
-            }
+                val shuffleControl: @Composable () -> Unit = {
+                    ImmersiveAction(lightMode, Lucide.Shuffle,
+                        if (shuffleEnabled) immersiveText("Acak aktif", "Shuffle on") else immersiveText("Acak nonaktif", "Shuffle off"),
+                        onShuffle, hasSong, active = shuffleEnabled, iconSize = 25.dp,
+                        iconTint = transportInk, touchSize = if (compact) 48.dp else 50.dp)
+                }
+                val repeatControl: @Composable () -> Unit = {
+                    ImmersiveAction(lightMode, if (repeatMode == 1) Lucide.Repeat1 else Lucide.Repeat,
+                        when (repeatMode) {
+                            1 -> immersiveText("Ulangi satu lagu", "Repeat one")
+                            2 -> immersiveText("Ulangi semua", "Repeat all")
+                            else -> immersiveText("Ulangi nonaktif", "Repeat off")
+                        }, onRepeat, hasSong, active = repeatMode != 0, iconSize = 25.dp,
+                        iconTint = transportInk, touchSize = if (compact) 48.dp else 50.dp)
+                }
 
-            // On compact/large-text screens the foreground can scroll rather than
-            // clipping transport buttons. The artwork remains a full-screen canvas.
-            val foreground: @Composable () -> Unit = {
-                Column(
-                    Modifier.fillMaxWidth()
-                        .onSizeChanged { controlsHeightPx = it.height }
-                        .padding(horizontal = horizontal)
-                        .windowInsetsPadding(contentInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                        .padding(bottom = playerBottomPadding)
-                ) {
+                // On compact/large-text screens the foreground can scroll rather than
+                // clipping transport buttons. The artwork remains a full-screen canvas.
+                val foreground: @Composable () -> Unit = {
                     Column(
                         Modifier.fillMaxWidth()
-                            .graphicsLayer {
-                                alpha = (1f - lyricsTransition) * (1f - shownProgress())
-                                translationY = -8.dp.toPx() * lyricsTransition
-                            }
-                    ) {
-                    // Stable typography and measured height in both modes.
-                    // Only the parent graphics layer fades this stack.
-                    val expandedTitleSize = (titleFontSize *
-                        if (compact) 0.78f else 0.84f).coerceIn(24f, 36f)
-                    val expandedLineHeight = (titleFontSize *
-                        if (compact) 0.90f else 0.97f).coerceIn(29f, 43f)
-
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                            .onSizeChanged { controlsHeightPx = it.height }
+                            .padding(horizontal = horizontal)
+                            .windowInsetsPadding(contentInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                            .padding(bottom = playerBottomPadding)
                     ) {
                         Column(
-                            modifier = Modifier.weight(1f),
-                            horizontalAlignment = Alignment.Start
+                            Modifier.fillMaxWidth()
+                                .graphicsLayer {
+                                    alpha = (1f - lyricsTransition) * (1f - shownProgress())
+                                    translationY = -8.dp.toPx() * lyricsTransition
+                                }
                         ) {
-                            if (miniLyrics != null && hasSong) {
-                                Box(Modifier.fillMaxWidth().height(with(density) { 23.sp.toDp() + 16.dp })) {
-                                    if (!lyricsOpen && !overlayOpen) miniLyrics(lightMode)
+                        // Stable typography and measured height in both modes.
+                        // Only the parent graphics layer fades this stack.
+                        val expandedTitleSize = (titleFontSize *
+                            if (compact) 0.78f else 0.84f).coerceIn(24f, 36f)
+                        val expandedLineHeight = (titleFontSize *
+                            if (compact) 0.90f else 0.97f).coerceIn(29f, 43f)
+
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.Start
+                            ) {
+                                if (miniLyrics != null && hasSong) {
+                                    Box(Modifier.fillMaxWidth().height(with(density) { 23.sp.toDp() + 16.dp })) {
+                                        if (!lyricsOpen && !overlayOpen) miniLyrics(lightMode)
+                                    }
+                                }
+                                Text(
+                                    text = title,
+                                    fontFamily = titleFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = expandedTitleSize.sp,
+                                    lineHeight = expandedLineHeight.sp,
+                                    textAlign = TextAlign.Start,
+                                    color = primaryInk,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = artist,
+                                    fontSize = 16.25f.sp,
+                                    color = mutedInk,
+                                    textAlign = TextAlign.Start,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    // Artist opens with a right swipe on the artwork.
+                                    // Keep this text free of an extra hidden tap target.
+                                    modifier = Modifier.padding(top = 5.dp)
+                                )
+                                // Still measured, but entirely faded out with the
+                                // player title when the composer header becomes active.
+                                // Reserve the quality-label row from the very first
+                                // frame. Native FLAC/ALAC inspection may finish later;
+                                // the label fades into this slot instead of moving the
+                                // progress bar and transport controls vertically.
+                                Box(
+                                    Modifier.align(Alignment.Start)
+                                        .padding(top = 4.dp)
+                                        .height(25.dp),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    quality()
                                 }
                             }
-                            Text(
-                                text = title,
-                                fontFamily = titleFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = expandedTitleSize.sp,
-                                lineHeight = expandedLineHeight.sp,
-                                textAlign = TextAlign.Start,
-                                color = primaryInk,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = artist,
-                                fontSize = 16.25f.sp,
-                                color = mutedInk,
-                                textAlign = TextAlign.Start,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                // Artist opens with a right swipe on the artwork.
-                                // Keep this text free of an extra hidden tap target.
-                                modifier = Modifier.padding(top = 5.dp)
-                            )
-                            // Still measured, but entirely faded out with the
-                            // player title when the composer header becomes active.
-                            // Reserve the quality-label row from the very first
-                            // frame. Native FLAC/ALAC inspection may finish later;
-                            // the label fades into this slot instead of moving the
-                            // progress bar and transport controls vertically.
-                            Box(
-                                Modifier.align(Alignment.Start)
-                                    .padding(top = 4.dp)
-                                    .height(25.dp),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                quality()
+                            // Keep its width in the layout on both modes to prevent
+                            // changes to title wrapping on every Lyrics toggle.
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Spacer(Modifier.width(12.dp))
+                                ImmersiveAction(lightMode, 
+                                    if (isFavorite) NusaPlayerIcons.HeartFilled else NusaPlayerIcons.Heart,
+                                    immersiveText("Favorit", "Favorite"), onFavorite, hasSong && !lyricsOpen,
+                                    active = isFavorite, iconSize = 25.dp
+                                )
                             }
                         }
-                        // Keep its width in the layout on both modes to prevent
-                        // changes to title wrapping on every Lyrics toggle.
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Spacer(Modifier.width(12.dp))
-                            ImmersiveAction(lightMode, 
-                                if (isFavorite) NusaPlayerIcons.HeartFilled else NusaPlayerIcons.Heart,
-                                immersiveText("Favorit", "Favorite"), onFavorite, hasSong && !lyricsOpen,
-                                active = isFavorite, iconSize = 25.dp
+                        }
+                        Column(Modifier.fillMaxWidth()
+                            .graphicsLayer { alpha = 1f - shownProgress() }
+                            .onSizeChanged { transportHeightPx = it.height }) {
+                        progress(Modifier.fillMaxWidth().padding(top = if (wide) 4.dp else if (compact) 10.dp else 14.dp))
+                        Spacer(Modifier.height(progressToTransportGap))
+                        // Apple Music-inspired hierarchy: filled transport glyphs,
+                        // lighter outline modes and generous, stable touch targets.
+                        // Compact sizing avoids horizontal clipping on narrow devices.
+                        if (tightControls) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                shuffleControl()
+                                repeatControl()
+                            }
+                            Spacer(Modifier.height(4.dp))
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween) {
+                            if (!tightControls) shuffleControl()
+                            TransportGlyphButton(
+                                icon = NusaPlayerIcons.Previous,
+                                label = immersiveText("Sebelumnya", "Previous"),
+                                onClick = onPrevious, enabled = hasSong, tint = transportInk,
+                                touchSize = if (compact) 50.dp else 54.dp, iconSize = if (compact) 34.dp else 36.dp
+                            )
+                            // Only the central glyph is prominent; the button has no
+                            // circular plate, shadow or new backdrop blur.
+                            TransportGlyphButton(
+                                icon = if (isPlaying) NusaPlayerIcons.Pause else NusaPlayerIcons.Play,
+                                label = if (isPlaying) immersiveText("Jeda", "Pause") else immersiveText("Putar", "Play"),
+                                onClick = onPlayPause, enabled = true, tint = transportInk,
+                                touchSize = if (compact) 68.dp else 74.dp,
+                                iconSize = if (compact) 46.dp else 50.dp,
+                                crossfadeGlyph = true
+                            )
+                            TransportGlyphButton(
+                                icon = NusaPlayerIcons.Next,
+                                label = immersiveText("Berikutnya", "Next"),
+                                onClick = onNext, enabled = hasSong, tint = transportInk,
+                                touchSize = if (compact) 50.dp else 54.dp, iconSize = if (compact) 34.dp else 36.dp
+                            )
+                            if (!tightControls) repeatControl()
+                        }
+                        if (showVolumeSlider) {
+                            ImmersiveVolumeSlider(
+                                tint = transportInk,
+                                active = volumeSliderActive && !portalVisible,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
-                    }
-                    }
-                    Column(Modifier.fillMaxWidth()
-                        .graphicsLayer { alpha = 1f - shownProgress() }
-                        .onSizeChanged { transportHeightPx = it.height }) {
-                    progress(Modifier.fillMaxWidth().padding(top = if (wide) 4.dp else if (compact) 10.dp else 14.dp))
-                    Spacer(Modifier.height(progressToTransportGap))
-                    // Apple Music-inspired hierarchy: filled transport glyphs,
-                    // lighter outline modes and generous, stable touch targets.
-                    // Compact sizing avoids horizontal clipping on narrow devices.
-                    if (tightControls) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            shuffleControl()
-                            repeatControl()
+                        Spacer(Modifier.height(
+                            if (showVolumeSlider) 6.dp + volumeNavigationLift
+                            else transportToPillGap + if (wide) 0.dp else 12.dp
+                        ))
+                        Spacer(
+                            Modifier.align(Alignment.CenterHorizontally)
+                                .size(navigationWidth, 56.dp)
+                                .onGloballyPositioned { coordinates ->
+                                    if (!isCollapsing || navigationPillBounds == null) {
+                                        val bounds = coordinates.boundsInRoot()
+                                        if (navigationPillBounds != bounds) navigationPillBounds = bounds
+                                    }
+                                }
+                        )
                         }
-                        Spacer(Modifier.height(4.dp))
-                    }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween) {
-                        if (!tightControls) shuffleControl()
-                        TransportGlyphButton(
-                            icon = NusaPlayerIcons.Previous,
-                            label = immersiveText("Sebelumnya", "Previous"),
-                            onClick = onPrevious, enabled = hasSong, tint = transportInk,
-                            touchSize = if (compact) 50.dp else 54.dp, iconSize = if (compact) 34.dp else 36.dp
-                        )
-                        // Only the central glyph is prominent; the button has no
-                        // circular plate, shadow or new backdrop blur.
-                        TransportGlyphButton(
-                            icon = if (isPlaying) NusaPlayerIcons.Pause else NusaPlayerIcons.Play,
-                            label = if (isPlaying) immersiveText("Jeda", "Pause") else immersiveText("Putar", "Play"),
-                            onClick = onPlayPause, enabled = true, tint = transportInk,
-                            touchSize = if (compact) 68.dp else 74.dp,
-                            iconSize = if (compact) 46.dp else 50.dp,
-                            crossfadeGlyph = true
-                        )
-                        TransportGlyphButton(
-                            icon = NusaPlayerIcons.Next,
-                            label = immersiveText("Berikutnya", "Next"),
-                            onClick = onNext, enabled = hasSong, tint = transportInk,
-                            touchSize = if (compact) 50.dp else 54.dp, iconSize = if (compact) 34.dp else 36.dp
-                        )
-                        if (!tightControls) repeatControl()
-                    }
-                    if (showVolumeSlider) {
-                        ImmersiveVolumeSlider(
-                            tint = transportInk,
-                            active = volumeSliderActive && !portalVisible,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    Spacer(Modifier.height(
-                        if (showVolumeSlider) 6.dp + volumeNavigationLift
-                        else transportToPillGap + if (wide) 0.dp else 12.dp
-                    ))
-                    Spacer(
-                        Modifier.align(Alignment.CenterHorizontally)
-                            .size(navigationWidth, 56.dp)
-                            .onGloballyPositioned { coordinates ->
-                                val bounds = coordinates.boundsInRoot()
-                                if (navigationPillBounds != bounds) navigationPillBounds = bounds
-                            }
-                    )
                     }
                 }
-            }
 
-            if (wide) {
-                Box(Modifier.align(Alignment.CenterEnd).width(controlsWidth).fillMaxHeight()
-                    .padding(top = 68.dp - volumeNavigationLift).verticalScroll(rememberScrollState())) {
-                    foreground()
+                if (wide) {
+                    Box(Modifier.align(Alignment.CenterEnd).width(controlsWidth).fillMaxHeight()
+                        .padding(top = 68.dp - volumeNavigationLift).verticalScroll(rememberScrollState())) {
+                        foreground()
+                    }
+                } else if (viewportHeight < 560.dp || density.fontScale > 1.35f || tightControls) {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        Spacer(Modifier.height(maxOf(180.dp, viewportHeight * 0.35f) - volumeNavigationLift))
+                        foreground()
+                    }
+                } else {
+                    Box(Modifier.align(Alignment.BottomCenter)) { foreground() }
                 }
-            } else if (viewportHeight < 560.dp || density.fontScale > 1.35f || tightControls) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    Spacer(Modifier.height(maxOf(180.dp, viewportHeight * 0.35f) - volumeNavigationLift))
-                    foreground()
-                }
-            } else {
-                Box(Modifier.align(Alignment.BottomCenter)) { foreground() }
             }
 
             if (portalVisible || previewingLibrary) CompositionLocalProvider(LocalDensity provides overlayDensity) {
@@ -693,6 +706,8 @@ internal fun ImmersiveArtworkPlayer(
                 height = height,
                 glassBackdrop = glassBackdrop,
                 miniReveal = reveal,
+                glassOpacity = if (miniPlayerArtwork != null) reveal else if (portalVisible) 1f else 0f,
+                hideLibraryActions = miniPlayerArtwork != null && presentingLibrary,
                 miniEnabled = miniEnabled,
                 miniPlayer = miniPlayer,
                 onSearch = onSearchLibrary.takeIf { compactWidth >= 370.dp },
@@ -726,6 +741,8 @@ private fun ImmersiveOverlayActionPill(
     height: Dp,
     glassBackdrop: GraphicsLayer?,
     miniReveal: Float,
+    glassOpacity: Float,
+    hideLibraryActions: Boolean,
     miniEnabled: Boolean,
     miniPlayer: (@Composable (Modifier) -> Unit)?,
     onSearch: (() -> Unit)?,
@@ -750,7 +767,9 @@ private fun ImmersiveOverlayActionPill(
     val searchWidth = if (onSearch != null) miniActionSize * miniReveal else 0.dp
     val lyricsVisibility = (1f - miniReveal * 2.5f).coerceIn(0f, 1f)
     val lyricsWidth = if (lyricsEnabled) 50.dp * lyricsVisibility else 0.dp
-    val miniWidth = ((fullWidth - actionWidth * 3 - searchWidth - lyricsWidth)
+    val libraryActionVisibility = if (hideLibraryActions) 1f - miniReveal else 1f
+    val libraryActionWidth = actionWidth * libraryActionVisibility
+    val miniWidth = ((fullWidth - actionWidth - libraryActionWidth * 2 - searchWidth - lyricsWidth)
         .coerceAtLeast(0.dp) * miniReveal)
     val position = IntOffset(anchorX.roundToInt(), anchorY.roundToInt())
     val glass = if (glassBackdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -758,85 +777,96 @@ private fun ImmersiveOverlayActionPill(
     } else {
         Modifier.immersiveGlassPill(lightFraction = lightFraction)
     }
-    Row(
-        modifier = Modifier.absoluteOffset { position }
-            .size(fullWidth, height)
-            .then(glass)
-            .clipToBounds(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceEvenly
-    ) {
-        val sharedMiniNavigation = miniPlayer != null && miniReveal > 0f
-        val returningFromDiscover = discoveryOpen && !sharedMiniNavigation
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (miniPlayer != null && miniWidth > 0.dp) {
-                Box(Modifier.width(miniWidth).fillMaxHeight().clipToBounds()) {
-                    if (miniWidth >= 40.dp) {
-                        miniPlayer(Modifier.fillMaxSize().graphicsLayer {
-                            alpha = ((miniReveal - 0.12f) / 0.48f).coerceIn(0f, 1f)
-                        })
+    Box(Modifier.absoluteOffset { position }.size(fullWidth, height).clipToBounds()) {
+        if (glassOpacity > 0f) {
+            Box(Modifier.matchParentSize().graphicsLayer { alpha = glassOpacity }.then(glass))
+        }
+        Row(
+            Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            val sharedMiniNavigation = miniPlayer != null && miniReveal > 0f
+            val returningFromDiscover = discoveryOpen && !sharedMiniNavigation
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (miniPlayer != null && miniWidth > 0.dp) {
+                    Box(Modifier.width(miniWidth).fillMaxHeight().clipToBounds()) {
+                        if (miniWidth >= 40.dp) {
+                            miniPlayer(Modifier.fillMaxSize().graphicsLayer {
+                                alpha = ((miniReveal - 0.12f) / 0.48f).coerceIn(0f, 1f)
+                            })
+                        }
+                    }
+                }
+                Box(Modifier.onGloballyPositioned(onDiscoverPositioned)) {
+                    ImmersiveAction(
+                        lightMode,
+                        if (returningFromDiscover) SaltIcons.ArrowBack else NusaNavigationIcons.Discover,
+                        if (returningFromDiscover) immersiveText("Kembali ke pemutar", "Back to Now Playing")
+                        else immersiveText("Jelajahi", "Discover"),
+                        if (returningFromDiscover) onHome else onDiscovery,
+                        active = sharedMiniNavigation && discoveryOpen,
+                        iconSize = if (returningFromDiscover) 23.dp else 25.dp,
+                        touchSize = actionWidth,
+                        iconTint = ink, liquidMotion = liquidGlassEnabled,
+                        inactiveAlpha = 1f, saltIcon = true
+                    )
+                }
+            }
+            if (lyricsEnabled) {
+                Box(Modifier.width(lyricsWidth).clipToBounds().graphicsLayer { alpha = lyricsVisibility }) {
+                    if (lyricsWidth > 0.dp) ImmersiveAction(
+                        lightMode, Lucide.MessageSquareText,
+                        if (lyricsOpen) immersiveText("Tutup lirik", "Close lyrics")
+                        else immersiveText("Buka lirik", "Open lyrics"),
+                        onLyrics, enabled = hasSong && miniReveal == 0f, active = lyricsOpen, iconSize = 23.dp,
+                        iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
+                    )
+                }
+            }
+            if (libraryActionWidth > 0.dp) {
+                Box(Modifier.width(libraryActionWidth).clipToBounds().graphicsLayer { alpha = libraryActionVisibility }) {
+                    val returningFromLibrary = libraryOpen && !sharedMiniNavigation
+                    Crossfade(
+                        targetState = returningFromLibrary,
+                        animationSpec = tween(95),
+                        label = "navigationLibraryHomeGlyph"
+                    ) { showingLibraryHome ->
+                        ImmersiveAction(
+                            lightMode,
+                            if (showingLibraryHome) SaltIcons.ArrowBack else NusaNavigationIcons.Library,
+                            if (showingLibraryHome) immersiveText("Kembali ke pemutar", "Back to Now Playing")
+                            else immersiveText("Perpustakaan", "Library"),
+                            if (showingLibraryHome) onHome else onLibrary,
+                            active = sharedMiniNavigation && libraryOpen,
+                            enabled = showingLibraryHome == returningFromLibrary && libraryActionVisibility == 1f,
+                            iconSize = 23.dp, touchSize = actionWidth,
+                            iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
+                        )
                     }
                 }
             }
-            Box(Modifier.onGloballyPositioned(onDiscoverPositioned)) {
-                ImmersiveAction(
-                    lightMode,
-                    if (returningFromDiscover) SaltIcons.ArrowBack else NusaNavigationIcons.Discover,
-                    if (returningFromDiscover) immersiveText("Kembali ke pemutar", "Back to Now Playing")
-                    else immersiveText("Jelajahi", "Discover"),
-                    if (returningFromDiscover) onHome else onDiscovery,
-                    active = sharedMiniNavigation && discoveryOpen,
-                    iconSize = if (returningFromDiscover) 23.dp else 25.dp,
-                    touchSize = actionWidth,
-                    iconTint = ink, liquidMotion = liquidGlassEnabled,
-                    inactiveAlpha = 1f, saltIcon = true
-                )
+            if (onSearch != null && searchWidth > 0.dp) {
+                Box(Modifier.width(searchWidth).clipToBounds().graphicsLayer { alpha = miniReveal }) {
+                    ImmersiveAction(
+                        lightMode, Lucide.Search, immersiveText("Cari", "Search"), onSearch,
+                        enabled = miniEnabled, iconSize = 21.dp, touchSize = miniActionSize,
+                        iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
+                    )
+                }
+            }
+            if (libraryActionWidth > 0.dp) {
+                Box(Modifier.width(libraryActionWidth).clipToBounds().graphicsLayer { alpha = libraryActionVisibility }) {
+                    ImmersiveAction(
+                        lightMode, Lucide.Settings,
+                        immersiveText("Pengaturan", "Settings"),
+                        onSettings, enabled = libraryActionVisibility == 1f,
+                        iconSize = 23.dp, touchSize = actionWidth,
+                        iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
+                    )
+                }
             }
         }
-        if (lyricsEnabled) {
-            Box(Modifier.width(lyricsWidth).clipToBounds().graphicsLayer { alpha = lyricsVisibility }) {
-                if (lyricsWidth > 0.dp) ImmersiveAction(
-                    lightMode, Lucide.MessageSquareText,
-                    if (lyricsOpen) immersiveText("Tutup lirik", "Close lyrics")
-                    else immersiveText("Buka lirik", "Open lyrics"),
-                    onLyrics, enabled = hasSong && miniReveal == 0f, active = lyricsOpen, iconSize = 23.dp,
-                    iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
-                )
-            }
-        }
-        val returningFromLibrary = libraryOpen && !sharedMiniNavigation
-        Crossfade(
-            targetState = returningFromLibrary,
-            animationSpec = tween(95),
-            label = "navigationLibraryHomeGlyph"
-        ) { showingLibraryHome ->
-            ImmersiveAction(
-                lightMode,
-                if (showingLibraryHome) SaltIcons.ArrowBack else NusaNavigationIcons.Library,
-                if (showingLibraryHome) immersiveText("Kembali ke pemutar", "Back to Now Playing")
-                else immersiveText("Perpustakaan", "Library"),
-                if (showingLibraryHome) onHome else onLibrary,
-                active = sharedMiniNavigation && libraryOpen,
-                enabled = showingLibraryHome == returningFromLibrary,
-                iconSize = 23.dp, touchSize = actionWidth,
-                iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
-            )
-        }
-        if (onSearch != null && searchWidth > 0.dp) {
-            Box(Modifier.width(searchWidth).clipToBounds().graphicsLayer { alpha = miniReveal }) {
-                ImmersiveAction(
-                    lightMode, Lucide.Search, immersiveText("Cari", "Search"), onSearch,
-                    enabled = miniEnabled, iconSize = 21.dp, touchSize = miniActionSize,
-                    iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
-                )
-            }
-        }
-        ImmersiveAction(
-            lightMode, Lucide.Settings,
-            immersiveText("Pengaturan", "Settings"),
-            onSettings, iconSize = 23.dp, touchSize = actionWidth,
-            iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
-        )
     }
 }
 

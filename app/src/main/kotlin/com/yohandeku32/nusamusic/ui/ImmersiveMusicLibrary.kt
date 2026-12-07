@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -167,7 +168,8 @@ internal fun ImmersiveMusicLibrary(
     modifier: Modifier = Modifier,
     onChooseMusicFolder: (() -> Unit)? = null,
     searchRequested: Boolean = false,
-    onSearchRequestHandled: () -> Unit = {}
+    onSearchRequestHandled: () -> Unit = {},
+    onOpenSettings: (() -> Unit)? = null
 ) {
     val palette = immersiveColors(lightMode)
     val context = LocalContext.current
@@ -384,6 +386,11 @@ internal fun ImmersiveMusicLibrary(
                 )
                 IconButton(onClick = onScanMusic, enabled = !isScanning) {
                     Icon(Icons.Rounded.Refresh, libraryText("Perbarui koleksi", "Refresh library"), tint = palette.primaryText)
+                }
+                if (onOpenSettings != null) {
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Rounded.Settings, libraryText("Pengaturan", "Settings"), tint = palette.primaryText)
+                    }
                 }
                 Box {
                     IconButton(onClick = { sortOpen = true }) {
