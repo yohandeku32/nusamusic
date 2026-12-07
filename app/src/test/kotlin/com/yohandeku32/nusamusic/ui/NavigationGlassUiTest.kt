@@ -243,6 +243,12 @@ class NavigationGlassUiTest {
         compose.onNodeWithContentDescription("Open lyrics").assertIsDisplayed()
     }
 
+    @Test
+    @Config(sdk = [35])
+    fun refractionShaderCompilesWithTheNativeAndroidRenderer() {
+        assertNotNull(createNavigationRefractionEffect(320f, 64f, 14f, 10f, 9f))
+    }
+
     @Test fun legacyGlassPreferenceCannotReintroduceTheOpaqueLayer() {
         background.value = Color.Black
         player(hasSong = false)

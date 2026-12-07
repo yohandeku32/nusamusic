@@ -43,26 +43,29 @@ internal fun Modifier.navigationLiquidGlass(
     lightFraction: Float
 ): Modifier {
     val lens = rememberGraphicsLayer()
-    val shader = remember { RuntimeShader(NavigationGlassShader) }
     val position = rememberUpdatedState(samplePosition)
     val lightAmount = rememberUpdatedState(lightFraction)
-    val glass = remember(backdrop, lens, shader, position, lightAmount) {
+    val glass = remember(backdrop, lens, position, lightAmount) {
         Modifier.drawWithCache {
             val padding = 14.dp.roundToPx()
             val sampleSize = IntSize(
                 size.width.roundToInt() + 2 * padding,
                 size.height.roundToInt() + 2 * padding
             )
-            shader.setFloatUniform("pill", size.width, size.height)
-            shader.setFloatUniform("sampleInset", padding.toFloat())
-            shader.setFloatUniform("edgeWidth", 10.dp.toPx())
-            shader.setFloatUniform("bendAmount", 9.dp.toPx())
-            lens.renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "scene").asComposeRenderEffect()
+            val effect by lazy {
+                try {
+                    createNavigationRefractionEffect(
+                        size.width, size.height, padding.toFloat(), 10.dp.toPx(), 9.dp.toPx()
+                    ).also { lens.renderEffect = it.asComposeRenderEffect() }
+                } catch (_: IllegalArgumentException) {
+                    null
+                }
+            }
 
             onDrawWithContent {
                 val canSample = drawContext.canvas.nativeCanvas.isHardwareAccelerated &&
                     backdrop.size.width > 0 && backdrop.size.height > 0
-                if (canSample) {
+                if (canSample && effect != null) {
                     // The lens records only the area under the pill and a margin for refraction.
                     val offset = position.value
                     lens.record(size = sampleSize) {
@@ -83,6 +86,22 @@ internal fun Modifier.navigationLiquidGlass(
         }
     }
     return immersiveGlassPill(lightFraction = lightFraction).then(glass)
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+internal fun createNavigationRefractionEffect(
+    width: Float,
+    height: Float,
+    sampleInset: Float,
+    edgeWidth: Float,
+    bendAmount: Float
+): RenderEffect {
+    val shader = RuntimeShader(NavigationGlassShader)
+    shader.setFloatUniform("pill", width, height)
+    shader.setFloatUniform("sampleInset", sampleInset)
+    shader.setFloatUniform("edgeWidth", edgeWidth)
+    shader.setFloatUniform("bendAmount", bendAmount)
+    return RenderEffect.createRuntimeShaderEffect(shader, "scene")
 }
 
 private const val NavigationGlassShader = """
