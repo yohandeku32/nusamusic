@@ -590,7 +590,7 @@ internal fun ImmersiveArtworkPlayer(
                     .padding(top = 68.dp - volumeNavigationLift).verticalScroll(rememberScrollState())) {
                     foreground()
                 }
-            } else if (maxHeight < 560.dp || density.fontScale > 1.35f || tightControls) {
+            } else if (viewportHeight < 560.dp || density.fontScale > 1.35f || tightControls) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                     Spacer(Modifier.height(maxOf(180.dp, viewportHeight * 0.35f) - volumeNavigationLift))
                     foreground()
