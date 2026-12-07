@@ -167,8 +167,6 @@ internal fun ImmersiveMusicLibrary(
     bottomContentPadding: Dp = 24.dp,
     modifier: Modifier = Modifier,
     onChooseMusicFolder: (() -> Unit)? = null,
-    searchRequested: Boolean = false,
-    onSearchRequestHandled: () -> Unit = {},
     onOpenSettings: (() -> Unit)? = null
 ) {
     val palette = immersiveColors(lightMode)
@@ -187,12 +185,6 @@ internal fun ImmersiveMusicLibrary(
     }
     var sortOpen by remember { mutableStateOf(false) }
     var searchDialogOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(searchRequested, isVisible) {
-        if (searchRequested && isVisible) {
-            searchDialogOpen = true
-            onSearchRequestHandled()
-        }
-    }
     var deleteCandidate by remember { mutableStateOf<Song?>(null) }
     val dismissKeyboard: () -> Unit = {
         keyboard?.hide()

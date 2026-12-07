@@ -1983,10 +1983,6 @@ private fun NusaMusicApp(
     var discoveryArtistName by remember { mutableStateOf<String?>(null) }
     val discoveryListState = androidx.compose.foundation.lazy.rememberLazyListState()
     var libraryOverlayOpen by remember { mutableStateOf(startInLibrary) }
-    var librarySearchRequested by remember { mutableStateOf(false) }
-    LaunchedEffect(libraryOverlayOpen) {
-        if (!libraryOverlayOpen) librarySearchRequested = false
-    }
     // Decode animated artwork only after either immersive overlay has fully
     // closed; restarting Media3 while the pill is moving causes a brief hitch.
     var immersiveVideoSuspended by remember { mutableStateOf(false) }
@@ -2775,10 +2771,6 @@ private fun NusaMusicApp(
                                             ArtworkView(song, maxSizePx = 128, modifier = coverModifier, grainOverlay = false)
                                         }
                                     },
-                                    onSearchLibrary = {
-                                        openImmersiveLibrary()
-                                        librarySearchRequested = true
-                                    },
                                     onLibraryClose = { libraryOverlayOpen = false },
                                     onHome = {
                                         artistOverlayOpen = false
@@ -2796,8 +2788,6 @@ private fun NusaMusicApp(
                                             isScanning = isScanningMusic,
                                             emptyMessage = emptyLibraryMessage,
                                             onReturnToPlayer = { libraryOverlayOpen = false },
-                                            searchRequested = librarySearchRequested,
-                                            onSearchRequestHandled = { librarySearchRequested = false },
                                             onOpenSettings = { showSettings = true },
                                             onPlay = onPlay,
                                             onPlayNext = onPlayNext,

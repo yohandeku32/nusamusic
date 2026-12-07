@@ -120,8 +120,7 @@ internal fun ImmersiveArtworkPlayer(
     onSwipeRight: () -> Unit = onDiscovery,
     showVolumeSlider: Boolean = false,
     volumeSliderActive: Boolean = true,
-    miniPlayerArtwork: (@Composable (Modifier) -> Unit)? = null,
-    onSearchLibrary: () -> Unit = {}
+    miniPlayerArtwork: (@Composable (Modifier) -> Unit)? = null
 ) {
     var playerBounds by remember { mutableStateOf<Rect?>(null) }
     var navigationPillBounds by remember { mutableStateOf<Rect?>(null) }
@@ -686,7 +685,7 @@ internal fun ImmersiveArtworkPlayer(
             val rightInset = contentInsets.getRight(navigationDensity, LocalLayoutDirection.current)
             val bottomScreenInset = contentInsets.getBottom(navigationDensity)
             val compactWidth = with(navigationDensity) {
-                (root.width - leftInset - rightInset).toDp() - 16.dp
+                (root.width - leftInset - rightInset).toDp() - 48.dp
             }.coerceIn(0.dp, 560.dp)
             val height = lerpDp(56.dp, ImmersiveMiniDockHeight, reveal)
             val width = lerpDp(startWidth, compactWidth, reveal)
@@ -722,7 +721,6 @@ internal fun ImmersiveArtworkPlayer(
                 hideLibraryActions = miniPlayerArtwork != null && presentingLibrary,
                 miniEnabled = miniEnabled,
                 miniPlayer = miniPlayer,
-                onSearch = onSearchLibrary.takeIf { compactWidth >= 370.dp },
                 lightFraction = navigationLight,
                 ink = navigationInk,
                 lyricsEnabled = lyricsEnabled,
@@ -757,7 +755,6 @@ private fun ImmersiveOverlayActionPill(
     hideLibraryActions: Boolean,
     miniEnabled: Boolean,
     miniPlayer: (@Composable (Modifier) -> Unit)?,
-    onSearch: (() -> Unit)?,
     lightFraction: Float,
     ink: Color,
     lyricsEnabled: Boolean,
@@ -776,14 +773,13 @@ private fun ImmersiveOverlayActionPill(
     val lightMode = lightFraction > 0.5f
     val miniActionSize = 48.dp
     val actionWidth = lerpDp(50.dp, miniActionSize, miniReveal)
-    val searchWidth = if (onSearch != null) miniActionSize * miniReveal else 0.dp
     val lyricsVisibility = (1f - miniReveal * 2.5f).coerceIn(0f, 1f)
     val lyricsWidth = if (lyricsEnabled) 50.dp * lyricsVisibility else 0.dp
     val libraryActionVisibility = if (hideLibraryActions) 1f - miniReveal else 1f
     val libraryActionWidth = actionWidth * libraryActionVisibility
     val discoverVisibility = if (miniPlayer != null) 1f - miniReveal else 1f
     val discoverWidth = actionWidth * discoverVisibility
-    val miniWidth = ((fullWidth - discoverWidth - libraryActionWidth * 2 - searchWidth - lyricsWidth)
+    val miniWidth = ((fullWidth - discoverWidth - libraryActionWidth * 2 - lyricsWidth)
         .coerceAtLeast(0.dp) * miniReveal)
     val position = IntOffset(anchorX.roundToInt(), anchorY.roundToInt())
     val glass = if (glassBackdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -862,15 +858,6 @@ private fun ImmersiveOverlayActionPill(
                             iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
                         )
                     }
-                }
-            }
-            if (onSearch != null && searchWidth > 0.dp) {
-                Box(Modifier.width(searchWidth).clipToBounds().graphicsLayer { alpha = miniReveal }) {
-                    ImmersiveAction(
-                        lightMode, Lucide.Search, immersiveText("Cari", "Search"), onSearch,
-                        enabled = miniEnabled, iconSize = 21.dp, touchSize = miniActionSize,
-                        iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
-                    )
                 }
             }
             if (libraryActionWidth > 0.dp) {
