@@ -120,11 +120,12 @@ internal fun ImmersiveArtworkPlayer(
     onSwipeRight: () -> Unit = onDiscovery,
     showVolumeSlider: Boolean = false,
     volumeSliderActive: Boolean = true,
-    miniPlayerArtwork: (@Composable (Modifier) -> Unit)? = null
+    miniPlayerArtwork: (@Composable (Modifier) -> Unit)? = null,
+    onOpenQueue: (() -> Unit)? = null
 ) {
     var playerBounds by remember { mutableStateOf<Rect?>(null) }
     var navigationPillBounds by remember { mutableStateOf<Rect?>(null) }
-    var discoverButtonBounds by remember { mutableStateOf<Rect?>(null) }
+    var leadingButtonBounds by remember { mutableStateOf<Rect?>(null) }
     val artistLift = remember { Animatable(0f) }
     var portalSettled by remember { mutableStateOf(false) }
     val dragScope = rememberCoroutineScope()
@@ -631,7 +632,7 @@ internal fun ImmersiveArtworkPlayer(
             ImmersiveArtistPortal(
                 open = overlayOpen,
                 progress = shownProgress,
-                source = discoverButtonBounds ?: navigationPillBounds,
+                source = leadingButtonBounds ?: navigationPillBounds,
                 host = playerBounds,
                 topInsetPx = with(density) { topInset.toPx() },
                 onClose = if (presentingLibrary) onLibraryClose else onDiscoveryClose,
@@ -733,12 +734,13 @@ internal fun ImmersiveArtworkPlayer(
                 discoveryOpen = discoveryOpen,
                 liquidGlassEnabled = liquidGlassEnabled,
                 hasSong = hasSong,
-                onDiscoverPositioned = { coordinates ->
+                onLeadingPositioned = { coordinates ->
                     val bounds = coordinates.boundsInRoot()
-                    if (!portalVisible && reveal == 0f && discoverButtonBounds != bounds) discoverButtonBounds = bounds
+                    if (!portalVisible && reveal == 0f && leadingButtonBounds != bounds) leadingButtonBounds = bounds
                 },
                 onDiscovery = onDiscovery,
                 onLyrics = onLyrics,
+                onOpenQueue = onOpenQueue,
                 onLibrary = onLibrary,
                 onHome = onHome,
                 onSettings = onSettings
@@ -767,9 +769,10 @@ private fun ImmersiveOverlayActionPill(
     discoveryOpen: Boolean,
     liquidGlassEnabled: Boolean,
     hasSong: Boolean,
-    onDiscoverPositioned: (LayoutCoordinates) -> Unit,
+    onLeadingPositioned: (LayoutCoordinates) -> Unit,
     onDiscovery: () -> Unit,
     onLyrics: () -> Unit,
+    onOpenQueue: (() -> Unit)?,
     onLibrary: () -> Unit,
     onHome: () -> Unit,
     onSettings: () -> Unit
@@ -778,7 +781,7 @@ private fun ImmersiveOverlayActionPill(
     val miniActionSize = 48.dp
     val actionWidth = lerpDp(50.dp, miniActionSize, miniReveal)
     val lyricsVisibility = (1f - miniReveal * 2.5f).coerceIn(0f, 1f)
-    val lyricsWidth = if (lyricsEnabled) 50.dp * lyricsVisibility else 0.dp
+    val secondActionWidth = if (lyricsEnabled || onOpenQueue != null) 50.dp * lyricsVisibility else 0.dp
     val libraryActionVisibility = when {
         miniPlayer == null -> 1f
         hideLibraryActions -> 0f
@@ -786,8 +789,8 @@ private fun ImmersiveOverlayActionPill(
     }
     val libraryActionWidth = actionWidth * libraryActionVisibility
     val discoverVisibility = if (miniPlayer != null) 1f - miniReveal else 1f
-    val discoverWidth = actionWidth * discoverVisibility
-    val miniWidth = ((fullWidth - discoverWidth - libraryActionWidth * 2 - lyricsWidth)
+    val leadingWidth = if (onOpenQueue == null || lyricsEnabled) actionWidth * discoverVisibility else 0.dp
+    val miniWidth = ((fullWidth - leadingWidth - libraryActionWidth * 2 - secondActionWidth)
         .coerceAtLeast(0.dp) * miniReveal)
     val position = IntOffset(anchorX.roundToInt(), anchorY.roundToInt())
     val glass = if (glassBackdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -816,11 +819,20 @@ private fun ImmersiveOverlayActionPill(
                         }
                     }
                 }
-                if (discoverWidth > 0.dp) {
-                    Box(Modifier.width(discoverWidth).clipToBounds()
-                        .onGloballyPositioned(onDiscoverPositioned)
+                if (leadingWidth > 0.dp) {
+                    Box(Modifier.width(leadingWidth).clipToBounds()
+                        .onGloballyPositioned(onLeadingPositioned)
                         .graphicsLayer { alpha = discoverVisibility }) {
-                        ImmersiveAction(
+                        if (onOpenQueue != null) {
+                            ImmersiveAction(
+                                lightMode, Lucide.MessageSquareQuote,
+                                if (lyricsOpen) immersiveText("Tutup lirik", "Close lyrics")
+                                else immersiveText("Buka lirik", "Open lyrics"),
+                                onLyrics, enabled = hasSong && miniReveal == 0f,
+                                active = lyricsOpen, iconSize = 23.dp, touchSize = actionWidth,
+                                iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
+                            )
+                        } else ImmersiveAction(
                             lightMode,
                             if (returningFromDiscover) SaltIcons.ArrowBack else NusaNavigationIcons.Discover,
                             if (returningFromDiscover) immersiveText("Kembali ke pemutar", "Back to Now Playing")
@@ -835,15 +847,24 @@ private fun ImmersiveOverlayActionPill(
                     }
                 }
             }
-            if (lyricsEnabled) {
-                Box(Modifier.width(lyricsWidth).clipToBounds().graphicsLayer { alpha = lyricsVisibility }) {
-                    if (lyricsWidth > 0.dp) ImmersiveAction(
-                        lightMode, Lucide.MessageSquareText,
-                        if (lyricsOpen) immersiveText("Tutup lirik", "Close lyrics")
-                        else immersiveText("Buka lirik", "Open lyrics"),
-                        onLyrics, enabled = hasSong && miniReveal == 0f, active = lyricsOpen, iconSize = 23.dp,
-                        iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
-                    )
+            if (secondActionWidth > 0.dp) {
+                Box(Modifier.width(secondActionWidth).clipToBounds().graphicsLayer { alpha = lyricsVisibility }) {
+                    if (onOpenQueue != null) {
+                        ImmersiveAction(
+                            lightMode, Lucide.ListMusic,
+                            immersiveText("Antrean lagu", "Playback queue"),
+                            onOpenQueue, enabled = miniReveal == 0f, iconSize = 23.dp,
+                            iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
+                        )
+                    } else {
+                        ImmersiveAction(
+                            lightMode, Lucide.MessageSquareText,
+                            if (lyricsOpen) immersiveText("Tutup lirik", "Close lyrics")
+                            else immersiveText("Buka lirik", "Open lyrics"),
+                            onLyrics, enabled = hasSong && miniReveal == 0f, active = lyricsOpen, iconSize = 23.dp,
+                            iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
+                        )
+                    }
                 }
             }
             if (libraryActionWidth > 0.dp) {

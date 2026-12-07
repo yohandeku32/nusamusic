@@ -185,6 +185,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import com.yohandeku32.nusamusic.ui.TurntableLabels
 import com.yohandeku32.nusamusic.ui.ImmersiveMusicLibrary
+import com.yohandeku32.nusamusic.ui.ImmersiveQueueSheet
+import com.yohandeku32.nusamusic.ui.PlaybackQueueSnapshot
+import com.yohandeku32.nusamusic.ui.PlaybackQueueTrack
 import com.yohandeku32.nusamusic.ui.immersiveColors
 import com.yohandeku32.nusamusic.ui.ImmersiveArtworkPlayer
 import com.yohandeku32.nusamusic.ui.ImmersiveSliderTrackHeight
@@ -231,6 +234,7 @@ class MainActivity : ComponentActivity() {
     private var controller: MediaController? = null
     // Avoid checking every Media3 queue item whenever a carousel disc is tapped.
     private var queuedPlaybackOrder: List<Song>? = null
+    private val playbackQueueRevision = mutableIntStateOf(0)
     private var pendingPlaySongJob: Job? = null
     private var nextArtworkLookaheadJob: Job? = null
     private var nextArtworkLookaheadIds: List<Long> = emptyList()
@@ -592,7 +596,18 @@ class MainActivity : ComponentActivity() {
             val c = future.get()
             controller = c
             queuedPlaybackOrder = null
+            playbackQueueRevision.intValue++
             c.addListener(object : Player.Listener {
+                override fun onEvents(player: Player, events: Player.Events) {
+                    if (events.containsAny(
+                            Player.EVENT_TIMELINE_CHANGED,
+                            Player.EVENT_MEDIA_ITEM_TRANSITION,
+                            Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+                            Player.EVENT_REPEAT_MODE_CHANGED
+                        )
+                    ) playbackQueueRevision.intValue++
+                }
+
                 override fun onIsPlayingChanged(playing: Boolean) {
                     isPlaying = playing
                     positionMs = c.currentPosition.coerceAtLeast(0L)
@@ -697,6 +712,9 @@ class MainActivity : ComponentActivity() {
                     permissionGranted = permissionGranted,
                     onPlay = ::playSong,
                     onPlayNext = ::queueSongNext,
+                    queueRevision = playbackQueueRevision,
+                    readQueue = ::readPlaybackQueue,
+                    onPlayQueueTrack = ::playQueueTrack,
                     onDeleteSong = ::requestPermanentSongDeletion,
                     onTogglePlay = ::togglePlay,
                     onQueueLyrics = { song, lyrics ->
@@ -1314,6 +1332,42 @@ class MainActivity : ComponentActivity() {
                     .build()
             )
             .build()
+
+    private fun readPlaybackQueue(): PlaybackQueueSnapshot {
+        val player = controller ?: return PlaybackQueueSnapshot(null, emptyList())
+        val timeline = player.currentTimeline
+        val index = player.currentMediaItemIndex
+        if (timeline.isEmpty || index !in 0 until player.mediaItemCount) {
+            return PlaybackQueueSnapshot(null, emptyList())
+        }
+        val repeat = if (player.repeatMode == Player.REPEAT_MODE_ALL) {
+            Player.REPEAT_MODE_ALL
+        } else Player.REPEAT_MODE_OFF
+        val upcoming = upcomingPlaybackIndices(index, player.mediaItemCount, player.mediaItemCount) {
+            timeline.getNextWindowIndex(it, repeat, player.shuffleModeEnabled)
+        }
+        fun queueTrack(position: Int): PlaybackQueueTrack {
+            val item = player.getMediaItemAt(position)
+            return PlaybackQueueTrack(
+                index = position,
+                mediaId = item.mediaId,
+                title = item.mediaMetadata.title?.toString().orEmpty(),
+                artist = item.mediaMetadata.artist?.toString().orEmpty()
+            )
+        }
+        return PlaybackQueueSnapshot(queueTrack(index), upcoming.map(::queueTrack))
+    }
+
+    private fun playQueueTrack(track: PlaybackQueueTrack) {
+        val player = controller ?: return
+        if (track.index !in 0 until player.mediaItemCount ||
+            player.getMediaItemAt(track.index).mediaId != track.mediaId
+        ) return
+        pendingPlaySongJob?.cancel()
+        pendingPlaySongJob = null
+        player.seekTo(track.index, 0L)
+        player.play()
+    }
 
     private fun queueSongNext(song: Song) {
         val c = controller ?: return
@@ -1949,6 +2003,9 @@ private fun NusaMusicApp(
     permissionGranted: Boolean,
     onPlay: (Song, List<Song>) -> Unit,
     onPlayNext: (Song) -> Unit,
+    queueRevision: State<Int>,
+    readQueue: () -> PlaybackQueueSnapshot,
+    onPlayQueueTrack: (PlaybackQueueTrack) -> Unit,
     onDeleteSong: (Song) -> Unit,
     onTogglePlay: () -> Unit,
     onQueueLyrics: suspend (Song, SongLyrics) -> Unit,
@@ -1979,6 +2036,7 @@ private fun NusaMusicApp(
 ) {
     var isFavorite by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showPlaybackQueue by remember { mutableStateOf(false) }
     var artistOverlayOpen by remember { mutableStateOf(false) }
     var discoveryArtistName by remember { mutableStateOf<String?>(null) }
     val discoveryListState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -2392,6 +2450,15 @@ private fun NusaMusicApp(
         )
     }
 
+    if (showPlaybackQueue) {
+        val queue = remember(queueRevision.value) { readQueue() }
+        ImmersiveQueueSheet(
+            queue = queue,
+            onDismiss = { showPlaybackQueue = false },
+            onPlay = onPlayQueueTrack
+        )
+    }
+
     if (showSettings) {
         val settingsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         var settingsClosing by remember { mutableStateOf(false) }
@@ -2685,6 +2752,7 @@ private fun NusaMusicApp(
                                     repeatMode = repeatMode,
                                     lyricsOpen = lyricsRequested,
                                     lyricsEnabled = LYRICS_ENABLED,
+                                    onOpenQueue = { showPlaybackQueue = true },
                                     onPlayPause = if (currentSong == null) onRequestPermission else onTogglePlay,
                                     onPrevious = onPrevious, onNext = onNext,
                                     onShuffle = onToggleShuffle, onRepeat = onToggleRepeat,
@@ -2826,7 +2894,7 @@ private fun NusaMusicApp(
                                             dynamicGlowEnabled = dynamicGlowEnabled,
                                             playerPageVisible = pagerState.settledPage == playerPage &&
                                                 !artistOverlayOpen && !libraryOverlayOpen &&
-                                                !immersiveVideoSuspended,
+                                                !showPlaybackQueue && !immersiveVideoSuspended,
                                             pageReveal = {
                                                 // Renderer reads the changing pager
                                                 // offset only inside graphicsLayer.
