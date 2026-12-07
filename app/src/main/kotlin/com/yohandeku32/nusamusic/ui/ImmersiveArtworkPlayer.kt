@@ -318,24 +318,20 @@ internal fun ImmersiveArtworkPlayer(
                 .coerceIn(maxHeight * 0.45f, maxHeight * 0.80f)
         val heroHeight by animateDpAsState(requestedHero, tween(220), label = "immersiveHeroHeight")
         val isCollapsing = miniPlayerArtwork != null && presentingLibrary && (portalVisible || previewingLibrary)
-        val minimizeMotion = if (isCollapsing) {
-            Modifier.graphicsLayer {
-                val progress = shownProgress().coerceIn(0f, 1f)
-                val scale = 1f - progress * 0.22f
-                scaleX = scale
-                scaleY = scale
-                translationY = size.height * 0.28f * progress
-                alpha = 1f - progress * progress
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp * progress)
-                clip = true
-            }
-        } else Modifier
-        val glassBackdrop = if (
-            (portalVisible || previewingLibrary) && liquidGlassEnabled &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-        ) {
+        val minimizeMotion = Modifier.graphicsLayer {
+            val progress = if (isCollapsing) shownProgress().coerceIn(0f, 1f) else 0f
+            val scale = 1f - progress * 0.22f
+            scaleX = scale
+            scaleY = scale
+            translationY = size.height * 0.28f * progress
+            alpha = 1f - progress * progress
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp * progress)
+            clip = progress > 0f
+        }
+        val backdropLayer = if (liquidGlassEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             rememberGraphicsLayer()
         } else null
+        val glassBackdrop = backdropLayer.takeIf { portalVisible || previewingLibrary }
         Box(Modifier.fillMaxSize().captureNavigationBackdrop(glassBackdrop)) {
             Box(Modifier.fillMaxSize().then(minimizeMotion)) {
                 artwork(

@@ -93,9 +93,7 @@ class NavigationGlassUiTest {
                         glassArtworkColor = background.value, liquidGlassEnabled = enabled.value,
                         libraryContent = { _, _ -> Box(Modifier.fillMaxSize().background(if (light) Color.White else Color.Black)) },
                         onShare = {}, onSettings = { settings++ },
-                        artwork = { modifier, _, _ ->
-                            Box(modifier.background(background.value).testTag("full-player-artwork"))
-                        },
+                        artwork = { modifier, _, _ -> Box(modifier.background(background.value)) },
                         progress = {}, quality = {
                             Box(Modifier.immersiveGlassPill(7.dp, light).padding(horizontal = 9.dp, vertical = 4.dp)) {
                                 Text("Hi-Res", color = if (light) Color(0xFF171A20) else Color.White,
@@ -231,8 +229,8 @@ class NavigationGlassUiTest {
 
     @Test fun fullPlayerShrinksWithTheFingerAndRestoresAfterReversingTheSwipe() {
         player(miniPlayer = true)
-        val artwork = compose.onNodeWithTag("full-player-artwork")
-        val original = artwork.fetchSemanticsNode().boundsInRoot
+        val original = image()
+        assertEquals(original.getPixel(3, 300), original.getPixel(original.width / 2, 300))
         val player = compose.onNodeWithTag("navigation-preview")
         player.performTouchInput {
             down(Offset(centerX, 102f))
@@ -242,16 +240,21 @@ class NavigationGlassUiTest {
         }
         compose.mainClock.advanceTimeBy(100)
         compose.waitForIdle()
-        val duringDrag = artwork.fetchSemanticsNode().boundsInRoot
-        assertTrue("Artwork scales before the finger is lifted", duringDrag.width < original.width)
-        assertTrue("Artwork follows the finger down", duringDrag.top > original.top)
+        val duringDrag = image()
+        val edge = Color(duringDrag.getPixel(3, 300))
+        val center = Color(duringDrag.getPixel(duringDrag.width / 2, 300))
+        assertTrue("Dragging exposes the background beside the artwork", center.red > edge.red + 0.05f)
+        duringDrag.recycle()
 
         player.performTouchInput {
             moveTo(Offset(centerX, 130f))
             up()
         }
         settle()
-        assertEquals(original, artwork.fetchSemanticsNode().boundsInRoot)
+        val restored = image()
+        assertArrayEquals(pixels(original), pixels(restored))
+        original.recycle()
+        restored.recycle()
         compose.onNodeWithContentDescription("Open lyrics").assertIsDisplayed()
     }
 
