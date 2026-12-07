@@ -121,7 +121,8 @@ internal fun ImmersiveArtworkPlayer(
     showVolumeSlider: Boolean = false,
     volumeSliderActive: Boolean = true,
     miniPlayerArtwork: (@Composable (Modifier) -> Unit)? = null,
-    onOpenQueue: (() -> Unit)? = null
+    onOpenQueue: (() -> Unit)? = null,
+    castButton: (@Composable (Modifier, Color) -> Unit)? = null
 ) {
     var playerBounds by remember { mutableStateOf<Rect?>(null) }
     var navigationPillBounds by remember { mutableStateOf<Rect?>(null) }
@@ -268,7 +269,8 @@ internal fun ImmersiveArtworkPlayer(
         val navigationWidth = if (miniPlayerArtwork == null) {
             if (lyricsEnabled) 242.dp else 194.dp
         } else {
-            if (lyricsEnabled) 132.dp else 76.dp
+            val baseWidth = if (lyricsEnabled) 132.dp else 76.dp
+            baseWidth + if (castButton != null) 50.dp else 0.dp
         }
         val horizontal = if (tightControls) ((controlsViewport - navigationWidth) / 2)
             .coerceIn(0.dp, 12.dp) else if (wide) 20.dp else if (compact) 24.dp else 28.dp
@@ -741,6 +743,7 @@ internal fun ImmersiveArtworkPlayer(
                 onDiscovery = onDiscovery,
                 onLyrics = onLyrics,
                 onOpenQueue = onOpenQueue,
+                castButton = castButton,
                 onLibrary = onLibrary,
                 onHome = onHome,
                 onSettings = onSettings
@@ -773,6 +776,7 @@ private fun ImmersiveOverlayActionPill(
     onDiscovery: () -> Unit,
     onLyrics: () -> Unit,
     onOpenQueue: (() -> Unit)?,
+    castButton: (@Composable (Modifier, Color) -> Unit)?,
     onLibrary: () -> Unit,
     onHome: () -> Unit,
     onSettings: () -> Unit
@@ -790,7 +794,8 @@ private fun ImmersiveOverlayActionPill(
     val libraryActionWidth = actionWidth * libraryActionVisibility
     val discoverVisibility = if (miniPlayer != null) 1f - miniReveal else 1f
     val leadingWidth = if (onOpenQueue == null || lyricsEnabled) actionWidth * discoverVisibility else 0.dp
-    val miniWidth = ((fullWidth - leadingWidth - libraryActionWidth * 2 - secondActionWidth)
+    val castWidth = if (castButton != null) 50.dp * lyricsVisibility else 0.dp
+    val miniWidth = ((fullWidth - leadingWidth - libraryActionWidth * 2 - secondActionWidth - castWidth)
         .coerceAtLeast(0.dp) * miniReveal)
     val position = IntOffset(anchorX.roundToInt(), anchorY.roundToInt())
     val glass = if (glassBackdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -865,6 +870,12 @@ private fun ImmersiveOverlayActionPill(
                             iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
                         )
                     }
+                }
+            }
+            if (castButton != null && castWidth > 0.dp) {
+                Box(Modifier.width(castWidth).height(50.dp).clipToBounds()
+                    .graphicsLayer { alpha = lyricsVisibility }) {
+                    castButton(Modifier.fillMaxSize(), ink)
                 }
             }
             if (libraryActionWidth > 0.dp) {

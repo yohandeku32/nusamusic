@@ -26,6 +26,7 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var primaryPlayer: ExoPlayer? = null
     private var crossfadePlayer: ExoPlayer? = null
+    private var castPlayback: LocalCastPlayback? = null
 
     private val crossfadeHandler = Handler(Looper.getMainLooper())
     private var crossfadeActive = false
@@ -42,7 +43,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun recordListening() {
-        val player = primaryPlayer ?: return
+        val player = mediaSession?.player ?: primaryPlayer ?: return
         val uri = player.currentMediaItem?.localConfiguration?.uri?.toString()
         if (player.isPlaying && uri != null && uri != lastRecentUri) {
             PlaybackHistory.recordRecent(this, uri)
@@ -150,9 +151,16 @@ class PlaybackService : MediaSessionService() {
                 PendingIntent.FLAG_IMMUTABLE
         )
 
-        mediaSession = MediaSession.Builder(this, player)
+        val session = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivity)
             .build()
+        mediaSession = session
+        castPlayback = LocalCastPlayback.create(
+            context = this,
+            session = session,
+            localPlayer = { primaryPlayer },
+            beforeTransfer = { cancelCrossfade(restorePrimaryVolume = true) }
+        )
 
         crossfadeHandler.post(crossfadeTick)
         crossfadeHandler.post(listeningTick)
@@ -160,6 +168,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun updateCrossfade() {
         val primary = primaryPlayer ?: return
+        if (mediaSession?.player !== primary) return
 
         val prefs = getSharedPreferences("playback_preferences", MODE_PRIVATE)
         val enabled = prefs.getBoolean("crossfade_enabled", false)
@@ -507,6 +516,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         crossfadeHandler.removeCallbacksAndMessages(null)
+        castPlayback?.close()
+        castPlayback = null
 
         cancelCrossfade(restorePrimaryVolume = true)
 
