@@ -46,7 +46,6 @@ class NavigationGlassUiTest {
     private var discoveries = 0
     private var miniPlaybackTaps = 0
     private var miniNextTaps = 0
-    private var miniSearchTaps = 0
 
     @Before fun english() { Locale.setDefault(Locale.ENGLISH) }
     @After fun restore() { Locale.setDefault(previousLocale) }
@@ -86,7 +85,6 @@ class NavigationGlassUiTest {
                         miniPlayerArtwork = if (miniPlayer) ({ artworkModifier ->
                             Box(artworkModifier.background(Color.DarkGray))
                         }) else null,
-                        onSearchLibrary = { miniSearchTaps++ },
                         onLyrics = { lyrics++ }, onDiscovery = { discoveries++ }, onLibrary = { library.value = true },
                         onHome = { library.value = false }, onLibraryClose = { library.value = false },
                         libraryOpen = library.value, libraryLightMode = light,
@@ -215,10 +213,9 @@ class NavigationGlassUiTest {
         compose.onNodeWithContentDescription("Expand player").assertIsDisplayed()
         compose.onAllNodesWithContentDescription("Play").onLast().performClick()
         compose.onAllNodesWithContentDescription("Next").onLast().performClick()
-        compose.onNodeWithContentDescription("Search").performClick()
+        compose.onNodeWithContentDescription("Search").assertDoesNotExist()
         assertEquals(1, miniPlaybackTaps)
         assertEquals(1, miniNextTaps)
-        assertEquals(1, miniSearchTaps)
         image("immersive-mini-player").recycle()
         compose.onNodeWithContentDescription("Expand player").performClick()
         settle()
