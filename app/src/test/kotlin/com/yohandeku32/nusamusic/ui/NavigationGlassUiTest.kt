@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
@@ -92,7 +93,9 @@ class NavigationGlassUiTest {
                         glassArtworkColor = background.value, liquidGlassEnabled = enabled.value,
                         libraryContent = { _, _ -> Box(Modifier.fillMaxSize().background(if (light) Color.White else Color.Black)) },
                         onShare = {}, onSettings = { settings++ },
-                        artwork = { modifier, _, _ -> Box(modifier.background(background.value)) },
+                        artwork = { modifier, _, _ ->
+                            Box(modifier.background(background.value).testTag("full-player-artwork"))
+                        },
                         progress = {}, quality = {
                             Box(Modifier.immersiveGlassPill(7.dp, light).padding(horizontal = 9.dp, vertical = 4.dp)) {
                                 Text("Hi-Res", color = if (light) Color(0xFF171A20) else Color.White,
@@ -183,8 +186,7 @@ class NavigationGlassUiTest {
         val gapX = ((discover.right.value + lyricsButton.left.value) / 2).roundToInt()
         val centerY = ((discover.top.value + discover.bottom.value) / 2).roundToInt()
         val platePixel = bitmap.getPixel(gapX, centerY - 17)
-        val plate = Color(platePixel)
-        assertTrue("Artwork color shows through the navigation", plate.red - plate.blue > 0.12f)
+        assertEquals("Full player navigation is icon-only", background.value.toArgb(), platePixel)
         for (x in gapX - 2..gapX + 2) {
             assertEquals("The space between icons has no separator", platePixel, bitmap.getPixel(x, centerY))
         }
@@ -208,7 +210,8 @@ class NavigationGlassUiTest {
             swipeDown(startY = 102f, endY = 325f)
         }
         settle()
-        compose.onNodeWithContentDescription("Library").assertIsSelected()
+        compose.onNodeWithContentDescription("Library").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Settings").assertDoesNotExist()
         compose.onNodeWithContentDescription("Open lyrics").assertDoesNotExist()
         val artwork = compose.onNodeWithContentDescription("Expand player").getUnclippedBoundsInRoot()
         val discover = compose.onNodeWithContentDescription("Discover").getUnclippedBoundsInRoot()
@@ -226,20 +229,24 @@ class NavigationGlassUiTest {
         compose.onNodeWithContentDescription("Expand player").assertDoesNotExist()
     }
 
-    @Test fun navigationWidensDuringDragAndReturnsWhenSwipeIsCancelled() {
+    @Test fun fullPlayerShrinksWithTheFingerAndRestoresAfterAShortSwipe() {
         player(miniPlayer = true)
-        val nav = compose.onNodeWithContentDescription("Settings")
-        val original = nav.getUnclippedBoundsInRoot()
+        val artwork = compose.onNodeWithTag("full-player-artwork")
+        val original = artwork.getUnclippedBoundsInRoot()
         val player = compose.onNodeWithTag("navigation-preview")
         player.performTouchInput {
             down(Offset(centerX, 102f))
             moveTo(Offset(centerX, 159f))
         }
-        val duringDrag = nav.getUnclippedBoundsInRoot()
-        assertTrue(duringDrag.right > original.right)
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        val duringDrag = artwork.getUnclippedBoundsInRoot()
+        assertTrue("Artwork scales before the finger is lifted", duringDrag.width < original.width)
+        assertTrue("Artwork follows the finger down", duringDrag.top > original.top)
+
         player.performTouchInput { up() }
         settle()
-        assertEquals(original, nav.getUnclippedBoundsInRoot())
+        assertEquals(original, artwork.getUnclippedBoundsInRoot())
         compose.onNodeWithContentDescription("Open lyrics").assertIsDisplayed()
     }
 
