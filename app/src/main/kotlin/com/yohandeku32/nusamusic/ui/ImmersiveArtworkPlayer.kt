@@ -16,6 +16,9 @@ import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -109,7 +112,9 @@ internal fun ImmersiveArtworkPlayer(
     miniLyrics: (@Composable (Boolean) -> Unit)? = null,
     onSwipeRight: () -> Unit = onDiscovery,
     showVolumeSlider: Boolean = false,
-    volumeSliderActive: Boolean = true
+    volumeSliderActive: Boolean = true,
+    miniPlayerArtwork: (@Composable (Modifier) -> Unit)? = null,
+    onSearchLibrary: () -> Unit = {}
 ) {
     var playerBounds by remember { mutableStateOf<Rect?>(null) }
     var navigationPillBounds by remember { mutableStateOf<Rect?>(null) }
@@ -165,7 +170,36 @@ internal fun ImmersiveArtworkPlayer(
             portalMounted = false
         }
     }
-    BoxWithConstraints(modifier.onGloballyPositioned { coordinates ->
+    val openMinimizedLibrary by rememberUpdatedState(onLibrary)
+    val minimizeGesture = if (miniPlayerArtwork != null && !portalVisible && !lyricsOpen) {
+        Modifier.pointerInput(Unit) {
+            val threshold = 64.dp.toPx()
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                if (down.position.y > size.height * 0.55f) return@awaitEachGesture
+                var draggingDown = false
+                while (true) {
+                    val change = awaitPointerEvent(PointerEventPass.Initial).changes
+                        .firstOrNull { it.id == down.id } ?: break
+                    val distance = change.position - down.position
+                    if (!change.pressed) {
+                        if (draggingDown && shouldDismissOverlaySwipe(distance.x, distance.y, threshold)) {
+                            change.consume()
+                            openMinimizedLibrary()
+                        }
+                        break
+                    }
+                    if (!draggingDown && distance.getDistance() > viewConfiguration.touchSlop) {
+                        if (distance.y <= kotlin.math.abs(distance.x) * 1.25f) break
+                        draggingDown = true
+                    }
+                    if (draggingDown && change.position != change.previousPosition) change.consume()
+                }
+            }
+        }
+    } else Modifier
+
+    BoxWithConstraints(modifier.then(minimizeGesture).onGloballyPositioned { coordinates ->
         val bounds = coordinates.boundsInRoot()
         if (playerBounds != bounds) playerBounds = bounds
     }) {
@@ -257,8 +291,11 @@ internal fun ImmersiveArtworkPlayer(
                 64.dp + addedTransportGap)
                 .coerceIn(maxHeight * 0.45f, maxHeight * 0.80f)
         val heroHeight by animateDpAsState(requestedHero, tween(220), label = "immersiveHeroHeight")
+        val minimizeMotion = if (miniPlayerArtwork != null && presentingLibrary && portalVisible) {
+            Modifier.graphicsLayer { translationY = shownProgress().coerceIn(0f, 1f) * 24.dp.toPx() }
+        } else Modifier
         artwork(
-            Modifier.matchParentSize(),
+            Modifier.matchParentSize().then(minimizeMotion),
             heroHeight, if (wide) (1f - controlsFraction + 0.06f) else 1f
         )
         // The artwork owns both horizontal gestures. The seek bar and
@@ -520,16 +557,17 @@ internal fun ImmersiveArtworkPlayer(
 
         if (wide) {
             Box(Modifier.align(Alignment.CenterEnd).width(controlsWidth).fillMaxHeight()
+                .then(minimizeMotion)
                 .padding(top = 68.dp - volumeNavigationLift).verticalScroll(rememberScrollState())) {
                 foreground()
             }
         } else if (maxHeight < 560.dp || density.fontScale > 1.35f || tightControls) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            Column(Modifier.fillMaxSize().then(minimizeMotion).verticalScroll(rememberScrollState())) {
                 Spacer(Modifier.height(maxOf(180.dp, viewportHeight * 0.35f) - volumeNavigationLift))
                 foreground()
             }
         } else {
-            Box(Modifier.align(Alignment.BottomCenter)) { foreground() }
+            Box(Modifier.align(Alignment.BottomCenter).then(minimizeMotion)) { foreground() }
         }
 
         if (portalVisible) CompositionLocalProvider(LocalDensity provides overlayDensity) {
@@ -566,7 +604,9 @@ internal fun ImmersiveArtworkPlayer(
                 if (presentingLibrary) {
                     val navigationTop = navigationPillBounds?.top
                     val hostBounds = playerBounds
-                    val libraryBottomPadding = if (navigationTop != null && hostBounds != null) {
+                    val libraryBottomPadding = if (miniPlayerArtwork != null) {
+                        ImmersiveMiniDockHeight + 12.dp
+                    } else if (navigationTop != null && hostBounds != null) {
                         with(overlayDensity) {
                             // Library already consumes the system bottom inset.
                             (hostBounds.bottom - navigationTop - contentInsets.getBottom(overlayDensity))
@@ -583,7 +623,34 @@ internal fun ImmersiveArtworkPlayer(
 
         val pill = navigationPillBounds
         val root = playerBounds
-        if (pill != null && root != null) PlayerNavigationScaleHost(density, overlayDensity, shownProgress) {
+        if (portalVisible && miniPlayerArtwork != null) {
+            CompositionLocalProvider(LocalDensity provides overlayDensity) {
+                ImmersiveMiniPlayerDock(
+                    title = title,
+                    artist = artist,
+                    artwork = miniPlayerArtwork,
+                    hasSong = hasSong,
+                    isPlaying = isPlaying,
+                    librarySelected = presentingLibrary,
+                    lightMode = presentingLibrary && libraryLightMode,
+                    enabled = overlayOpen,
+                    onExpand = onHome,
+                    onPlayPause = onPlayPause,
+                    onNext = onNext,
+                    onDiscover = onDiscovery,
+                    onLibrary = onLibrary,
+                    onSearch = onSearchLibrary,
+                    onSettings = onSettings,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .windowInsetsPadding(contentInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                        .graphicsLayer {
+                            val reveal = shownProgress().coerceIn(0f, 1f)
+                            alpha = reveal
+                            translationY = (1f - reveal) * 30.dp.toPx()
+                        }
+                )
+            }
+        } else if (pill != null && root != null) PlayerNavigationScaleHost(density, overlayDensity, shownProgress) {
             val navigationDensity = LocalDensity.current
             val pillWidth = with(density) { pill.width.toDp() }
             val anchorX = pill.center.x - root.left - with(navigationDensity) { pillWidth.toPx() / 2 }
