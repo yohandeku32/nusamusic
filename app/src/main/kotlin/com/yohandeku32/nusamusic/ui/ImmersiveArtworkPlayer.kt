@@ -5,6 +5,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.animateColorAsState
@@ -145,6 +146,7 @@ internal fun ImmersiveArtworkPlayer(
     LaunchedEffect(discoveryOpen, libraryOpen) {
         if (overlayOpen) {
             restorePlayerJob?.cancel()
+            val releasedDrag = dragActive && previewingLibrary
             if (dragActive) artistLift.snapTo(dragFraction)
             lastOverlayIsLibrary = libraryOpen
             portalMounted = true
@@ -157,8 +159,13 @@ internal fun ImmersiveArtworkPlayer(
             artistLift.animateTo(
                 1f,
                 animationSpec = tween(
-                    if (miniPlayerArtwork != null) 380 else if (libraryOpen) 300 else 350,
-                    easing = FastOutSlowInEasing
+                    durationMillis = when {
+                        releasedDrag -> (340f * (1f - artistLift.value)).toInt().coerceIn(140, 340)
+                        miniPlayerArtwork != null -> 360
+                        libraryOpen -> 300
+                        else -> 350
+                    },
+                    easing = if (releasedDrag) LinearOutSlowInEasing else FastOutSlowInEasing
                 )
             )
             portalSettled = true
@@ -194,8 +201,12 @@ internal fun ImmersiveArtworkPlayer(
                         .firstOrNull { it.id == down.id } ?: break
                     val distance = change.position - down.position
                     if (!change.pressed) {
-                        commit = draggingDown && shouldDismissOverlaySwipe(distance.x, distance.y, threshold)
-                        if (draggingDown) change.consume()
+                        if (draggingDown) {
+                            dragFraction = ((distance.y - viewConfiguration.touchSlop) / dragTravel)
+                                .coerceIn(0f, 1f)
+                            commit = shouldDismissOverlaySwipe(distance.x, distance.y, threshold)
+                            change.consume()
+                        }
                         break
                     }
                     if (!draggingDown && distance.getDistance() > viewConfiguration.touchSlop) {
@@ -217,7 +228,8 @@ internal fun ImmersiveArtworkPlayer(
                     restorePlayerJob = dragScope.launch {
                         artistLift.snapTo(dragFraction)
                         dragActive = false
-                        artistLift.animateTo(0f, tween(260, easing = FastOutSlowInEasing))
+                        val returnDuration = (180f + 100f * artistLift.value).toInt()
+                        artistLift.animateTo(0f, tween(returnDuration, easing = FastOutSlowInEasing))
                         previewingLibrary = false
                     }
                 }
@@ -674,7 +686,7 @@ internal fun ImmersiveArtworkPlayer(
             val rightInset = contentInsets.getRight(navigationDensity, LocalLayoutDirection.current)
             val bottomScreenInset = contentInsets.getBottom(navigationDensity)
             val compactWidth = with(navigationDensity) {
-                (root.width - leftInset - rightInset).toDp() - 24.dp
+                (root.width - leftInset - rightInset).toDp() - 16.dp
             }.coerceIn(0.dp, 560.dp)
             val height = lerpDp(56.dp, ImmersiveMiniDockHeight, reveal)
             val width = lerpDp(startWidth, compactWidth, reveal)
@@ -769,7 +781,9 @@ private fun ImmersiveOverlayActionPill(
     val lyricsWidth = if (lyricsEnabled) 50.dp * lyricsVisibility else 0.dp
     val libraryActionVisibility = if (hideLibraryActions) 1f - miniReveal else 1f
     val libraryActionWidth = actionWidth * libraryActionVisibility
-    val miniWidth = ((fullWidth - actionWidth - libraryActionWidth * 2 - searchWidth - lyricsWidth)
+    val discoverVisibility = if (miniPlayer != null) 1f - miniReveal else 1f
+    val discoverWidth = actionWidth * discoverVisibility
+    val miniWidth = ((fullWidth - discoverWidth - libraryActionWidth * 2 - searchWidth - lyricsWidth)
         .coerceAtLeast(0.dp) * miniReveal)
     val position = IntOffset(anchorX.roundToInt(), anchorY.roundToInt())
     val glass = if (glassBackdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -798,19 +812,23 @@ private fun ImmersiveOverlayActionPill(
                         }
                     }
                 }
-                Box(Modifier.onGloballyPositioned(onDiscoverPositioned)) {
-                    ImmersiveAction(
-                        lightMode,
-                        if (returningFromDiscover) SaltIcons.ArrowBack else NusaNavigationIcons.Discover,
-                        if (returningFromDiscover) immersiveText("Kembali ke pemutar", "Back to Now Playing")
-                        else immersiveText("Jelajahi", "Discover"),
-                        if (returningFromDiscover) onHome else onDiscovery,
-                        active = sharedMiniNavigation && discoveryOpen,
-                        iconSize = if (returningFromDiscover) 23.dp else 25.dp,
-                        touchSize = actionWidth,
-                        iconTint = ink, liquidMotion = liquidGlassEnabled,
-                        inactiveAlpha = 1f, saltIcon = true
-                    )
+                if (discoverWidth > 0.dp) {
+                    Box(Modifier.width(discoverWidth).clipToBounds()
+                        .onGloballyPositioned(onDiscoverPositioned)
+                        .graphicsLayer { alpha = discoverVisibility }) {
+                        ImmersiveAction(
+                            lightMode,
+                            if (returningFromDiscover) SaltIcons.ArrowBack else NusaNavigationIcons.Discover,
+                            if (returningFromDiscover) immersiveText("Kembali ke pemutar", "Back to Now Playing")
+                            else immersiveText("Jelajahi", "Discover"),
+                            if (returningFromDiscover) onHome else onDiscovery,
+                            enabled = discoverVisibility == 1f,
+                            iconSize = if (returningFromDiscover) 23.dp else 25.dp,
+                            touchSize = actionWidth,
+                            iconTint = ink, liquidMotion = liquidGlassEnabled,
+                            inactiveAlpha = 1f, saltIcon = true
+                        )
+                    }
                 }
             }
             if (lyricsEnabled) {
