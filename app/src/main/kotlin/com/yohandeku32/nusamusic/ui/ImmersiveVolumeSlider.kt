@@ -37,6 +37,8 @@ import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.roundToInt
 
+internal val ImmersiveSliderTrackHeight = 5.dp
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ImmersiveVolumeSlider(
@@ -81,15 +83,15 @@ internal fun ImmersiveVolumeSlider(
             enabled = active && volume.adjustable,
             valueRange = volume.min.toFloat()..volume.max.toFloat(),
             steps = (volume.max - volume.min - 1).coerceAtLeast(0),
-            thumb = { Spacer(Modifier.size(0.dp, 5.dp)) },
+            thumb = { Spacer(Modifier.size(0.dp, ImmersiveSliderTrackHeight)) },
             track = {
                 Box(
                     Modifier.fillMaxWidth()
-                        .height(5.dp)
+                        .height(ImmersiveSliderTrackHeight)
                         .clip(RoundedCornerShape(50))
                         .background(controlTint.copy(alpha = 0.28f))
                 ) {
-                    Box(Modifier.fillMaxWidth(volume.fraction).height(5.dp).background(controlTint))
+                    Box(Modifier.fillMaxWidth(volume.fraction).height(ImmersiveSliderTrackHeight).background(controlTint))
                 }
             }
         )

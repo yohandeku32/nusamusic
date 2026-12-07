@@ -1,5 +1,6 @@
 package com.yohandeku32.nusamusic.ui
 
+import android.os.Build
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onSizeChanged
@@ -141,6 +143,12 @@ internal fun ImmersiveArtworkPlayer(
     // of waiting for LaunchedEffect to mount the portal a frame later.
     val portalVisible = overlayOpen || portalMounted
     val presentingLibrary = if (overlayOpen) libraryOpen else previewingLibrary || lastOverlayIsLibrary
+    val useLibraryGlass = libraryOpen && portalSettled && !dragActive
+    val libraryBackdrop = if (useLibraryGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val layer = rememberGraphicsLayer()
+        remember(layer) { LibraryGlassBackdrop(layer) }
+    } else null
+
     LaunchedEffect(discoveryOpen, libraryOpen) {
         if (overlayOpen) {
             restorePlayerJob?.cancel()
@@ -637,7 +645,14 @@ internal fun ImmersiveArtworkPlayer(
                                 .coerceAtLeast(0f).toDp() + 12.dp
                         }.coerceAtLeast(24.dp)
                     } else 96.dp
-                    libraryContent(portalSettled, libraryBottomPadding)
+                    val backdrop = libraryBackdrop
+                    if (backdrop == null) {
+                        libraryContent(portalSettled, libraryBottomPadding)
+                    } else {
+                        Box(backdrop.capture(Modifier.fillMaxSize())) {
+                            libraryContent(portalSettled, libraryBottomPadding)
+                        }
+                    }
                 }
                 else discoveryContent(portalSettled)
             },
@@ -690,6 +705,11 @@ internal fun ImmersiveArtworkPlayer(
                 miniPlayer = miniPlayer,
                 onSearch = onSearchLibrary.takeIf { compactWidth >= 370.dp },
                 lightFraction = navigationLight,
+                material = if (useLibraryGlass) {
+                    Modifier.libraryNavigationGlass(libraryLightMode, libraryBackdrop)
+                } else {
+                    Modifier.immersiveGlassPill(lightFraction = navigationLight)
+                },
                 ink = navigationInk,
                 lyricsEnabled = lyricsEnabled,
                 lyricsOpen = lyricsOpen,
@@ -722,6 +742,7 @@ private fun ImmersiveOverlayActionPill(
     miniPlayer: (@Composable (Modifier) -> Unit)?,
     onSearch: (() -> Unit)?,
     lightFraction: Float,
+    material: Modifier,
     ink: Color,
     lyricsEnabled: Boolean,
     lyricsOpen: Boolean,
@@ -747,7 +768,7 @@ private fun ImmersiveOverlayActionPill(
     Row(
         modifier = Modifier.absoluteOffset { IntOffset(anchorX.roundToInt(), anchorY.roundToInt()) }
             .size(fullWidth, height)
-            .immersiveGlassPill(lightFraction = lightFraction)
+            .then(material)
             .clipToBounds(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly
