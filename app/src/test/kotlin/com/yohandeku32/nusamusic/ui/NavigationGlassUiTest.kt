@@ -46,6 +46,7 @@ class NavigationGlassUiTest {
     private var discoveries = 0
     private var miniPlaybackTaps = 0
     private var miniNextTaps = 0
+    private var queueTaps = 0
 
     @Before fun english() { Locale.setDefault(Locale.ENGLISH) }
     @After fun restore() { Locale.setDefault(previousLocale) }
@@ -69,7 +70,8 @@ class NavigationGlassUiTest {
         height: Int = 800,
         fontScale: Float = 1f,
         hasSong: Boolean = true,
-        miniPlayer: Boolean = false
+        miniPlayer: Boolean = false,
+        playbackQueue: Boolean = false
     ) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -85,6 +87,7 @@ class NavigationGlassUiTest {
                         miniPlayerArtwork = if (miniPlayer) ({ artworkModifier ->
                             Box(artworkModifier.background(Color.DarkGray))
                         }) else null,
+                        onOpenQueue = if (playbackQueue) ({ queueTaps++ }) else null,
                         onLyrics = { lyrics++ }, onDiscovery = { discoveries++ }, onLibrary = { library.value = true },
                         onHome = { library.value = false }, onLibraryClose = { library.value = false },
                         libraryOpen = library.value, libraryLightMode = light,
@@ -201,9 +204,13 @@ class NavigationGlassUiTest {
     }
 
     @Test fun downwardSwipeOpensLibraryWithMiniPlayerAndKeepsPlaybackControls() {
-        player(miniPlayer = true)
-        compose.onNodeWithContentDescription("Open lyrics").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Discover").assertIsDisplayed()
+        player(miniPlayer = true, playbackQueue = true)
+        val lyricsButton = compose.onNodeWithContentDescription("Open lyrics").assertIsDisplayed()
+        val queueButton = compose.onNodeWithContentDescription("Playback queue").assertIsDisplayed()
+        assertTrue(lyricsButton.getUnclippedBoundsInRoot().right < queueButton.getUnclippedBoundsInRoot().left)
+        queueButton.performClick()
+        assertEquals(1, queueTaps)
+        compose.onNodeWithContentDescription("Discover").assertDoesNotExist()
         compose.onNodeWithContentDescription("Library").assertDoesNotExist()
         compose.onNodeWithContentDescription("Settings").assertDoesNotExist()
         compose.onNodeWithTag("navigation-preview").performTouchInput {
