@@ -42,7 +42,8 @@ internal fun ImmersiveMiniPlayerControls(
     modifier: Modifier = Modifier
 ) {
     BoxWithConstraints(modifier) {
-        val showTitles = maxWidth >= 144.dp
+        val controlsWidth = maxWidth
+        val showTitles = controlsWidth >= 144.dp
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             val expandLabel = dockText("Buka pemutar", "Expand player")
             Row(
@@ -70,7 +71,7 @@ internal fun ImmersiveMiniPlayerControls(
                     }
                 }
             }
-            if (maxWidth >= 92.dp) {
+            if (controlsWidth >= 92.dp) {
                 IconButton(
                     onClick = onPlayPause, enabled = enabled && hasSong,
                     modifier = Modifier.size(44.dp, 48.dp)
@@ -82,7 +83,7 @@ internal fun ImmersiveMiniPlayerControls(
                     )
                 }
             }
-            if (maxWidth >= 136.dp) {
+            if (controlsWidth >= 136.dp) {
                 IconButton(
                     onClick = onNext, enabled = enabled && hasSong,
                     modifier = Modifier.size(44.dp, 48.dp)
