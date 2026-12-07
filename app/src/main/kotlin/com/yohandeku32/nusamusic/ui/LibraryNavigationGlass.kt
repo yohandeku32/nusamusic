@@ -1,5 +1,9 @@
 package com.yohandeku32.nusamusic.ui
 
+import android.graphics.RenderEffect as AndroidRenderEffect
+import android.graphics.RuntimeShader
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -15,7 +19,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -60,16 +66,27 @@ internal fun Modifier.libraryNavigationGlass(
         .clip(CircleShape)
         .border(1.dp, rim, CircleShape)
         .drawWithCache {
-            val radius = 16.dp.toPx()
-            lens?.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
+            if (lens != null && size.width > 0f && size.height > 0f) {
+                lens.renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    libraryRefraction(size.width, size.height, 12.dp.toPx())
+                } else {
+                    val radius = 5.dp.toPx()
+                    BlurEffect(radius, radius, TileMode.Clamp)
+                }
+            }
 
-            val body = Brush.verticalGradient(
-                0f to tint.copy(alpha = 0.79f),
-                0.5f to tint.copy(alpha = 0.58f),
-                1f to tint.copy(alpha = 0.72f)
+            val fallback = Brush.verticalGradient(
+                0f to tint.copy(alpha = 0.73f),
+                0.5f to tint.copy(alpha = 0.56f),
+                1f to tint.copy(alpha = 0.68f)
+            )
+            val translucent = Brush.verticalGradient(
+                0f to tint.copy(alpha = 0.42f),
+                0.5f to tint.copy(alpha = 0.27f),
+                1f to tint.copy(alpha = 0.37f)
             )
             val reflection = Brush.verticalGradient(
-                0f to Color.White.copy(alpha = if (lightMode) 0.4f else 0.21f),
+                0f to Color.White.copy(alpha = if (lightMode) 0.30f else 0.19f),
                 0.34f to Color.Transparent
             )
 
@@ -85,10 +102,42 @@ internal fun Modifier.libraryNavigationGlass(
                         translate(offset.x, offset.y) { drawLayer(backdrop.layer) }
                     }
                     drawLayer(lens)
+                    drawRect(translucent)
+                } else {
+                    drawRect(fallback)
                 }
-                drawRect(body)
                 drawRect(reflection)
                 drawContent()
             }
         }
 }
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun libraryRefraction(width: Float, height: Float, edgeWidth: Float): RenderEffect {
+    val shader = RuntimeShader(LibraryRefractionShader).apply {
+        setFloatUniform("lensSize", width, height)
+        setFloatUniform("edgeWidth", edgeWidth)
+    }
+    return AndroidRenderEffect.createRuntimeShaderEffect(shader, "backdrop").asComposeRenderEffect()
+}
+
+// Find the nearest part of the rounded rim. Bend the backdrop inward along
+// that rim's normal, with a small magnification across the clear center.
+private const val LibraryRefractionShader = """
+    uniform shader backdrop;
+    uniform float2 lensSize;
+    uniform float edgeWidth;
+
+    half4 main(float2 position) {
+        float2 halfSize = lensSize * 0.5;
+        float radius = min(halfSize.x, halfSize.y);
+        float2 centerLine = max(halfSize - float2(radius), float2(0.0));
+        float2 centered = position - halfSize;
+        float2 toRim = centered - clamp(centered, -centerLine, centerLine);
+        float rimDistance = length(toRim);
+        float edge = 1.0 - smoothstep(0.0, min(edgeWidth, radius), radius - rimDistance);
+        float2 inward = -toRim / max(rimDistance, 0.001);
+        float2 samplePoint = halfSize + centered * 0.98 + inward * edge * min(edgeWidth * 0.7, radius * 0.5);
+        return backdrop.eval(clamp(samplePoint, float2(0.5), lensSize - float2(0.5)));
+    }
+"""
