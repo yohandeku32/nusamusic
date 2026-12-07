@@ -45,8 +45,8 @@ internal fun Modifier.navigationLiquidGlass(
     val lens = rememberGraphicsLayer()
     val shader = remember { RuntimeShader(NavigationGlassShader) }
     val position = rememberUpdatedState(samplePosition)
-    val light = rememberUpdatedState(lightFraction)
-    val glass = remember(backdrop, lens, shader, position, light) {
+    val lightAmount = rememberUpdatedState(lightFraction)
+    val glass = remember(backdrop, lens, shader, position, lightAmount) {
         Modifier.drawWithCache {
             val padding = 14.dp.roundToPx()
             val sampleSize = IntSize(
@@ -54,7 +54,7 @@ internal fun Modifier.navigationLiquidGlass(
                 size.height.roundToInt() + 2 * padding
             )
             shader.setFloatUniform("pill", size.width, size.height)
-            shader.setFloatUniform("inset", padding.toFloat())
+            shader.setFloatUniform("sampleInset", padding.toFloat())
             shader.setFloatUniform("edgeWidth", 10.dp.toPx())
             shader.setFloatUniform("bendAmount", 9.dp.toPx())
             lens.renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "scene").asComposeRenderEffect()
@@ -74,7 +74,7 @@ internal fun Modifier.navigationLiquidGlass(
                     val tint = lerp(
                         Color(0xFF181C24).copy(alpha = 0.24f),
                         Color.White.copy(alpha = 0.18f),
-                        light.value
+                        lightAmount.value
                     )
                     drawRect(tint)
                 }
@@ -88,26 +88,26 @@ internal fun Modifier.navigationLiquidGlass(
 private const val NavigationGlassShader = """
     uniform shader scene;
     uniform float2 pill;
-    uniform float inset;
+    uniform float sampleInset;
     uniform float edgeWidth;
     uniform float bendAmount;
 
     half4 main(float2 p) {
-        float2 local = p - float2(inset) - pill * 0.5;
+        float2 centeredPixel = p - float2(sampleInset) - pill * 0.5;
         float radius = min(pill.x, pill.y) * 0.5;
         float halfSegment = max(0.0, pill.x * 0.5 - radius);
-        float2 fromAxis = local - float2(clamp(local.x, -halfSegment, halfSegment), 0.0);
-        float distance = length(fromAxis);
-        float2 normal = fromAxis / max(distance, 0.001);
-        float depth = max(0.0, radius - distance);
+        float2 fromAxis = centeredPixel - float2(clamp(centeredPixel.x, -halfSegment, halfSegment), 0.0);
+        float radialLength = length(fromAxis);
+        float2 normal = fromAxis / max(radialLength, 0.001);
+        float depth = max(0.0, radius - radialLength);
 
         // Push the sample along the lens normal near the edge. The center is clear.
         float bend = bendAmount * (1.0 - smoothstep(0.0, edgeWidth, depth));
         half4 refracted = scene.eval(p - normal * bend);
 
-        float light = max(0.0, dot(normal, float2(-0.55, -0.835)));
+        float lightAmount = max(0.0, dot(normal, float2(-0.55, -0.835)));
         float rim = 1.0 - smoothstep(0.0, edgeWidth * 0.22, depth);
-        float reflection = rim * (0.09 + 0.36 * light);
-        return mix(refracted, half4(half3(refracted.a), refracted.a), half(reflection));
+        float reflection = rim * (0.09 + 0.36 * lightAmount);
+        return half4(mix(float3(refracted.rgb), float3(refracted.a), reflection), refracted.a);
     }
 """

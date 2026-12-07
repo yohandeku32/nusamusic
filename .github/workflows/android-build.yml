@@ -38,6 +38,11 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
 
+      - name: Report navigation shader diagnostics
+        if: ${{ failure() }}
+        run: |
+          grep -A 15 '<failure' app/build/test-results/testDebugUnitTest/TEST-com.yohandeku32.nusamusic.ui.NavigationGlassUiTest.xml | head -60 || true
+
       - name: Upload Discovery layout previews
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
