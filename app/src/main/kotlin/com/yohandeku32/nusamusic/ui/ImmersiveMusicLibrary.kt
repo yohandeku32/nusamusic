@@ -230,7 +230,7 @@ internal fun ImmersiveMusicLibrary(
     val imeVisible by remember(imeInsets, density) {
         derivedStateOf { imeInsets.getBottom(density) > 0 }
     }
-    val canReadMetadata by remember(listState, imeInsets, density) {
+    val canLoadTrackDetails by remember(listState, imeInsets, density) {
         derivedStateOf {
             !listState.isScrollInProgress && !searchDialogOpen &&
                 imeInsets.getBottom(density) == 0
@@ -531,15 +531,14 @@ internal fun ImmersiveMusicLibrary(
                             key = { _, song -> song.id },
                             contentType = { _, _ -> "immersive-track" }
                         ) { index, song ->
+                            val canLoad = isVisible && canLoadTrackDetails
                             ImmersiveTrackRow(
                                 song = song, active = currentSong?.id == song.id,
                                 lightMode = lightMode,
-                                // The native extractor must not compete with
-                                // the first Library animation frames.
-                                loadMetadata = isVisible && canReadMetadata && !searchDialogOpen,
+                                loadMetadata = canLoad,
                                 hiResPainter = hiResPainter,
                                 artwork = { track, imageModifier ->
-                                    artwork(track, imageModifier, isVisible, index)
+                                    artwork(track, imageModifier, canLoad, index)
                                 },
                                 onPlay = { onPlay(song, visibleSongs) },
                                 onPlayNext = { onPlayNext(song) },
@@ -678,7 +677,8 @@ private fun ImmersiveTrackRow(
             }
         }
         Spacer(Modifier.width(7.dp))
-        Text(librarySongDuration(song.durationMs), color = palette.secondaryText, fontSize = 10.5.sp)
+        val duration = remember(song.durationMs) { librarySongDuration(song.durationMs) }
+        Text(duration, color = palette.secondaryText, fontSize = 10.5.sp)
         Box {
             IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(38.dp)) {
                 Icon(Icons.Rounded.MoreHoriz, libraryText("Opsi lainnya untuk ${song.title}", "More options for ${song.title}"),

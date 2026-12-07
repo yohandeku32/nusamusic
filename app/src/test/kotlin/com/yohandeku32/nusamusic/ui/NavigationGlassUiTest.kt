@@ -202,6 +202,10 @@ class NavigationGlassUiTest {
 
     @Test fun downwardSwipeOpensLibraryWithMiniPlayerAndKeepsPlaybackControls() {
         player(miniPlayer = true)
+        compose.onNodeWithContentDescription("Open lyrics").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Discover").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Library").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Settings").assertDoesNotExist()
         compose.onNodeWithTag("navigation-preview").performTouchInput {
             swipeDown(startY = 102f, endY = 325f)
         }

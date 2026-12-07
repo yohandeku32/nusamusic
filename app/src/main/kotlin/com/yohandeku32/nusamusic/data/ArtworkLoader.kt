@@ -11,13 +11,17 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 
 object ArtworkLoader {
     // Limit simultaneous MediaMetadataRetriever and bitmap decodes while
     // flinging large libraries or rapidly shuffling tracks.
     private val decodePermit = Semaphore(2)
+    // The same album and size share one disk/decode operation, even across rows.
+    private val artworkLocks = Array(64) { Mutex() }
     // Many local files have no embedded artwork. Remember that result so
     // scrolling past them again never reopens a metadata retriever.
     private val noArtworkCache = LruCache<String, Boolean>(8_192)
@@ -38,10 +42,16 @@ object ArtworkLoader {
     private val diskWrites = AtomicInteger()
 
     private fun thumbnailFile(context: Context, key: String): File {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(key.toByteArray(Charsets.UTF_8))
-            .take(16).joinToString("") { "%02x".format(it) }
-        return File(File(context.cacheDir, "library_artwork_thumbnails"), "$digest.webp")
+        val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
+        val hex = "0123456789abcdef"
+        val name = buildString(32) {
+            repeat(16) { index ->
+                val byte = digest[index].toInt() and 0xff
+                append(hex[byte ushr 4])
+                append(hex[byte and 0x0f])
+            }
+        }
+        return File(File(context.cacheDir, "library_artwork_thumbnails"), "$name.webp")
     }
 
     private fun loadDiskThumbnail(context: Context, key: String): Bitmap? =
@@ -88,11 +98,7 @@ object ArtworkLoader {
     }
 
     /** One synchronous lookup to skip repeated IO for songs with no art. */
-    fun isMissingCached(
-        uriString: String,
-        maxSize: Int,
-        cacheKey: String? = null
-    ): Boolean = noArtworkCache.get(resolvedCacheKey(uriString, maxSize, cacheKey)) == true
+    fun isMissingCached(uriString: String): Boolean = noArtworkCache.get(uriString) == true
 
     fun cached(
         uriString: String,
@@ -141,87 +147,51 @@ object ArtworkLoader {
     ): Bitmap? = withContext(Dispatchers.IO) {
         val memoryKey = resolvedCacheKey(uriString, maxSize, cacheKey)
         cache.get(memoryKey)?.let { return@withContext it }
-        if (maxSize <= THUMBNAIL_MAX_EDGE) {
-            loadDiskThumbnail(context, memoryKey)?.let { bitmap ->
-                cache.put(memoryKey, bitmap)
-                return@withContext bitmap
-            }
-        }
-
-        // Downsample an existing larger cover on a background thread instead
-        // of decoding embedded art and creating a MediaMetadataRetriever again.
-        cachedLarger(uriString, maxSize, cacheKey)?.let { larger ->
-            val thumbnail = scaleDown(larger, maxSize)
-            cache.put(memoryKey, thumbnail)
-            if (maxSize <= THUMBNAIL_MAX_EDGE) {
-                saveDiskThumbnail(context, memoryKey, thumbnail)
-            }
-            return@withContext thumbnail
-        }
-        if (noArtworkCache.get(memoryKey) == true) return@withContext null
-
-        decodePermit.withPermit {
-            cache.get(memoryKey)?.let { return@withPermit it }
-            cachedLarger(uriString, maxSize, cacheKey)?.let { larger ->
-                val thumbnail = scaleDown(larger, maxSize)
-                cache.put(memoryKey, thumbnail)
-                if (maxSize <= THUMBNAIL_MAX_EDGE) {
-                    saveDiskThumbnail(context, memoryKey, thumbnail)
+        val lock = artworkLocks[(memoryKey.hashCode() and Int.MAX_VALUE) % artworkLocks.size]
+        lock.withLock {
+            cache.get(memoryKey)?.let { return@withLock it }
+            decodePermit.withPermit {
+                val thumbnail = if (maxSize <= THUMBNAIL_MAX_EDGE) {
+                    loadDiskThumbnail(context, memoryKey)
+                } else null
+                if (thumbnail != null) {
+                    cache.put(memoryKey, thumbnail)
+                    return@withPermit thumbnail
                 }
-                return@withPermit thumbnail
+
+                val bitmap = cachedLarger(uriString, maxSize, cacheKey)?.let { scaleDown(it, maxSize) }
+                    ?: decodeArtwork(context, uriString, maxSize)
+                    ?: return@withPermit null
+                cache.put(memoryKey, bitmap)
+                if (maxSize <= THUMBNAIL_MAX_EDGE) saveDiskThumbnail(context, memoryKey, bitmap)
+                bitmap
             }
-            if (noArtworkCache.get(memoryKey) == true) return@withPermit null
-            val retriever = MediaMetadataRetriever()
+        }
+    }
+
+    private fun decodeArtwork(context: Context, uriString: String, maxSize: Int): Bitmap? {
+        if (isMissingCached(uriString)) return null
+        val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(context, Uri.parse(uriString))
             val bytes = retriever.embeddedPicture ?: run {
-                noArtworkCache.put(memoryKey, true)
-                return@withPermit null
+                noArtworkCache.put(uriString, true)
+                return null
             }
-
-            // Read image bounds first so a large 2000px+ embedded cover is never
-            // decoded at full resolution when the UI only needs a small thumbnail.
-            val bounds = BitmapFactory.Options().apply {
-                inJustDecodeBounds = true
-            }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-
-            val sample = calculateInSampleSize(
-                width = bounds.outWidth,
-                height = bounds.outHeight,
-                maxSize = maxSize
-            )
-
             val options = BitmapFactory.Options().apply {
-                inSampleSize = sample
+                inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxSize)
                 inPreferredConfig = Bitmap.Config.RGB_565
             }
-
-            val decoded = BitmapFactory.decodeByteArray(
-                bytes,
-                0,
-                bytes.size,
-                options
-            ) ?: run {
-                noArtworkCache.put(memoryKey, true)
-                return@withPermit null
-            }
-
+            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
             val bitmap = scaleDown(decoded, maxSize)
-            if (bitmap !== decoded) {
-                decoded.recycle()
-            }
-
-            cache.put(memoryKey, bitmap)
-            if (maxSize <= THUMBNAIL_MAX_EDGE) {
-                saveDiskThumbnail(context, memoryKey, bitmap)
-            }
-            bitmap
+            if (bitmap !== decoded) decoded.recycle()
+            return bitmap
         } catch (_: Exception) {
-            null
+            return null
         } finally {
             retriever.release()
-        }
         }
     }
 
