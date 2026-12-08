@@ -538,7 +538,7 @@ internal fun ImmersiveMusicLibrary(
                                 loadMetadata = canLoad,
                                 hiResPainter = hiResPainter,
                                 artwork = { track, imageModifier ->
-                                    artwork(track, imageModifier, canLoad, index)
+                                    artwork(track, imageModifier, isVisible, index)
                                 },
                                 onPlay = { onPlay(song, visibleSongs) },
                                 onPlayNext = { onPlayNext(song) },

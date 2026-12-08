@@ -2405,11 +2405,11 @@ private fun NusaMusicApp(
         (context as? MainActivity)?.refreshArtworkLookahead()
     }
 
-    LaunchedEffect(pagerState.settledPage, lyricsRequested, playerPage) {
+    val playerVisible = pagerState.settledPage == playerPage &&
+        !libraryOverlayOpen && !artistOverlayOpen
+    LaunchedEffect(pagerState.settledPage, playerVisible, lyricsRequested, artistPageEnabled) {
         libraryWasVisible = pagerState.settledPage == libraryPage
-        onPlaybackPageVisibilityChanged(
-            pagerState.settledPage == playerPage,
-            artistPageEnabled && pagerState.settledPage == playerPage && lyricsRequested)
+        onPlaybackPageVisibilityChanged(playerVisible, artistPageEnabled && playerVisible && lyricsRequested)
     }
 
     // CD is always dark, including when the device uses the light theme.
@@ -2759,7 +2759,7 @@ private fun NusaMusicApp(
                                             queue = queueSnapshot,
                                             onPlay = onPlayQueueTrack,
                                             modifier = queueModifier,
-                                            artwork = { track, tile, idle ->
+                                            artwork = { track, tile ->
                                                 val song = track.mediaId.toLongOrNull()?.let { id ->
                                                     artworkSongs[id] ?: currentSong?.takeIf { it.id == id }
                                                 }
@@ -2767,9 +2767,7 @@ private fun NusaMusicApp(
                                                     song = song,
                                                     maxSizePx = 144,
                                                     modifier = tile,
-                                                    loadAllowed = idle,
-                                                    loadDiskWhileScrolling = true,
-                                                    loadDelayMs = 48L,
+                                                    allowLargerPreview = false,
                                                     grainOverlay = false
                                                 )
                                             }
@@ -2823,6 +2821,11 @@ private fun NusaMusicApp(
                                                 artwork = { track, tile ->
                                                     ArtworkView(track, maxSizePx = 320, modifier = tile,
                                                         loadAllowed = settled, grainOverlay = false)
+                                                },
+                                                trackArtwork = { track, tile ->
+                                                    ArtworkView(track, maxSizePx = 144, modifier = tile,
+                                                        loadAllowed = settled, allowLargerPreview = false,
+                                                        grainOverlay = false)
                                                 }
                                             )
                                         } else {
@@ -2892,13 +2895,12 @@ private fun NusaMusicApp(
                                             onScanMusic = onScanMusic,
                                             onRequestPermission = onRequestPermission,
                                             onChooseMusicFolder = onSelectMusicFolder,
-                                            artwork = { track, tileModifier, idle, _ ->
+                                            artwork = { track, tileModifier, visible, _ ->
                                                 ArtworkView(
                                                     song = track,
                                                     maxSizePx = 144,
-                                                    loadAllowed = idle,
-                                                    loadDiskWhileScrolling = settled,
-                                                    loadDelayMs = 48L,
+                                                    loadAllowed = visible,
+                                                    allowLargerPreview = false,
                                                     grainOverlay = false,
                                                     modifier = tileModifier
                                                 )
@@ -3239,13 +3241,12 @@ private fun NusaMusicApp(
                                 onScanMusic = onScanMusic,
                                 onRequestPermission = onRequestPermission,
                                 onChooseMusicFolder = onSelectMusicFolder,
-                                artwork = { track, tileModifier, settled, index ->
+                                artwork = { track, tileModifier, visible, _ ->
                                     ArtworkView(
                                         song = track,
                                         maxSizePx = 144,
-                                        loadAllowed = settled,
-                                        loadDelayMs = 40L +
-                                            (index.coerceIn(0, 12) * 28L),
+                                        loadAllowed = visible,
+                                        allowLargerPreview = false,
                                         grainOverlay = false,
                                         modifier = tileModifier
                                     )
@@ -5566,7 +5567,7 @@ private fun ArtworkView(
     fallbackMaxSizePx: Int? = null,
     loadDelayMs: Long = 0L,
     loadAllowed: Boolean = true,
-    loadDiskWhileScrolling: Boolean = false,
+    allowLargerPreview: Boolean = true,
     grainOverlay: Boolean = true,
     retainWhileLoading: Boolean = false,
     onArtworkColor: ((Color?) -> Unit)? = null,
@@ -5583,7 +5584,8 @@ private fun ArtworkView(
                 ArtworkLoader.cached(
                     uriString = it.uri,
                     maxSize = maxSizePx,
-                    cacheKey = cacheKey
+                    cacheKey = cacheKey,
+                    allowLargerPreview = allowLargerPreview
                 ) ?: fallbackMaxSizePx?.let { previewSize ->
                     ArtworkLoader.cached(
                         uriString = it.uri,
@@ -5605,8 +5607,8 @@ private fun ArtworkView(
             artworkColorCallback?.invoke(palette?.primary)
         }
     }
-    LaunchedEffect(song?.uri, maxSizePx, loadDelayMs, loadAllowed, loadDiskWhileScrolling) {
-        if (!loadAllowed && !loadDiskWhileScrolling) return@LaunchedEffect
+    LaunchedEffect(song?.uri, maxSizePx, loadDelayMs, loadAllowed, allowLargerPreview) {
+        if (!loadAllowed) return@LaunchedEffect
         // Recycled Library rows may already have a full-resolution-enough
         // thumbnail in shared memory. Skip the delay, coroutine IO handoff,
         // and metadata retriever entirely for those tracks.
@@ -5615,26 +5617,12 @@ private fun ArtworkView(
                 uriString = it.uri,
                 maxSize = maxSizePx,
                 cacheKey = it.albumId.takeIf { albumId -> albumId > 0L }?.toString(),
-                allowSmallerPreview = false
+                allowSmallerPreview = false,
+                allowLargerPreview = allowLargerPreview
             )
         }
         if (cachedExactOrLarger != null) {
             bitmap = cachedExactOrLarger
-            return@LaunchedEffect
-        }
-        if (!loadAllowed) {
-            if (bitmap == null && song != null) {
-                ArtworkLoader.load(
-                    context, song.uri, maxSizePx, song.albumId.takeIf { it > 0L }?.toString(),
-                    allowEmbeddedDecode = false
-                )?.let { bitmap = it }
-            }
-            return@LaunchedEffect
-        }
-        // Track rows that previously had no embedded image must not reopen
-        // the file and resample it every time LazyColumn recycles them.
-        if (song != null && ArtworkLoader.isMissingCached(song.uri)) {
-            bitmap = null
             return@LaunchedEffect
         }
         // Skip IO for tracks that are replaced by rapid Shuffle transitions.
@@ -6105,11 +6093,7 @@ private fun LibrarySongListRow(
             ArtworkView(
                 song = song,
                 maxSizePx = 160,
-                // Load visible thumbnails even while scrolling. The previous
-                // scroll gate left covers blank until the fling stopped.
-                // A brief debounce plus the shared 2-decoder limit keeps
-                // fast flings from flooding storage with abandoned requests.
-                loadDelayMs = 24L,
+                allowLargerPreview = false,
                 grainOverlay = false,
                 modifier = Modifier.fillMaxSize()
             )

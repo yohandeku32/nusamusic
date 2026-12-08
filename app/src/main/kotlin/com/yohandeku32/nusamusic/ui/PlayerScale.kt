@@ -49,6 +49,10 @@ internal fun PlayerNavigationScaleHost(
     reveal: () -> Float,
     content: @Composable () -> Unit
 ) {
+    if (playerDensity == screenDensity) {
+        content()
+        return
+    }
     val progress = reveal().coerceIn(0f, 1f)
     val density = remember(playerDensity, screenDensity, progress) {
         Density(playerDensity.density + (screenDensity.density - playerDensity.density) * progress,

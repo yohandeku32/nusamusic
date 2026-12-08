@@ -12,6 +12,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
@@ -71,7 +72,10 @@ class ImmersiveMusicLibraryTest {
             onDeleteSong = { deleted = it }, onTogglePlay = {},
             onScanMusic = { refreshes++ }, onRequestPermission = { permissionRequests++ },
             onChooseMusicFolder = if (importEnabled) ({ folderImports++ }) else null,
-            artwork = { _, modifier, _, _ -> Box(modifier.background(Color(0xFF84644B))) },
+            artwork = { _, modifier, loadAllowed, _ ->
+                Box(modifier.background(Color(0xFF84644B))
+                    .testTag(if (loadAllowed) "artwork-ready" else "artwork-paused"))
+            },
             bottomContentPadding = bottom, modifier = Modifier.testTag("library-test")
         )
     }
@@ -119,6 +123,22 @@ class ImmersiveMusicLibraryTest {
             swipeLeft(startX = width * 0.8f, endX = width * 0.2f, durationMillis = 350)
         }
         compose.onNodeWithTag("library-test").assertIsDisplayed()
+    }
+
+    @Test fun visibleRowsCanLoadArtworkDuringDrag() {
+        show()
+        val library = compose.onNodeWithTag("library-test")
+        library.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -80f))
+            moveBy(Offset(0f, -80f))
+        }
+        try {
+            assertTrue(compose.onAllNodesWithTag("artwork-ready").fetchSemanticsNodes().isNotEmpty())
+            compose.onAllNodesWithTag("artwork-paused").assertCountEquals(0)
+        } finally {
+            library.performTouchInput { up() }
+        }
     }
 
     private fun menu(track: String = "Track 01") =

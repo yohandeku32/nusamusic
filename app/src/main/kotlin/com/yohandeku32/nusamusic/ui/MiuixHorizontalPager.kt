@@ -57,6 +57,11 @@ internal fun MiuixHorizontalPager(
     pageSurface: (Int) -> Color = { backgroundColor },
     content: @Composable (Int) -> Unit
 ) {
+    if (!userScrollEnabled && state.pageCount == 1) {
+        Box(modifier.background(pageSurface(0)).clipToBounds()) { content(0) }
+        return
+    }
+
     val swipeAction by rememberUpdatedState(onHorizontalSwipeStarted)
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
