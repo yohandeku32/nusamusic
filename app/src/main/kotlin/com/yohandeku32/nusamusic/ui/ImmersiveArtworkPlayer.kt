@@ -38,6 +38,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -816,14 +818,11 @@ private fun ImmersiveOverlayActionPill(
             Box(
                 Modifier.align(Alignment.Center)
                     .fillMaxWidth()
+                    .padding(horizontal = 3.dp)
                     .height(48.dp)
                     .graphicsLayer { alpha = lyricsVisibility }
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(ink.copy(alpha = 0.11f), ink.copy(alpha = 0.05f))
-                        ),
-                        RoundedCornerShape(percent = 50)
-                    )
+                    .blur(2.dp, BlurredEdgeTreatment.Unbounded)
+                    .background(ink.copy(alpha = 0.05f), RoundedCornerShape(percent = 50))
             )
         }
         Row(
