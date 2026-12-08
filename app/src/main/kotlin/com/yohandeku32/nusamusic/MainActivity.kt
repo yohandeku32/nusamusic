@@ -26,6 +26,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
@@ -186,6 +187,7 @@ import androidx.compose.ui.semantics.contentDescription
 import com.yohandeku32.nusamusic.ui.TurntableLabels
 import com.yohandeku32.nusamusic.ui.ImmersiveMusicLibrary
 import com.yohandeku32.nusamusic.ui.ImmersiveQueueSheet
+import com.yohandeku32.nusamusic.ui.ImmersiveCastButton
 import com.yohandeku32.nusamusic.ui.PlaybackQueueSnapshot
 import com.yohandeku32.nusamusic.ui.PlaybackQueueTrack
 import com.yohandeku32.nusamusic.ui.immersiveColors
@@ -230,7 +232,7 @@ private fun nusaText(
     }
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private var controller: MediaController? = null
     // Avoid checking every Media3 queue item whenever a carousel disc is tapped.
     private var queuedPlaybackOrder: List<Song>? = null
@@ -2753,6 +2755,9 @@ private fun NusaMusicApp(
                                     lyricsOpen = lyricsRequested,
                                     lyricsEnabled = LYRICS_ENABLED,
                                     onOpenQueue = { showPlaybackQueue = true },
+                                    castButton = { buttonModifier, color ->
+                                        ImmersiveCastButton(color, buttonModifier)
+                                    },
                                     onPlayPause = if (currentSong == null) onRequestPermission else onTogglePlay,
                                     onPrevious = onPrevious, onNext = onNext,
                                     onShuffle = onToggleShuffle, onRepeat = onToggleRepeat,

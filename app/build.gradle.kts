@@ -115,6 +115,10 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.9.3")
     implementation("androidx.media3:media3-session:1.9.3")
     implementation("androidx.media3:media3-ui:1.9.3")
+    implementation("androidx.media3:media3-cast:1.9.3")
+    implementation("androidx.mediarouter:mediarouter:1.8.1")
+    implementation("androidx.fragment:fragment:1.8.9")
+    implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("androidx.media3:media3-inspector:1.9.3")
     // Last stable UI release on Compose 1.9; newer releases require Compose 1.10.
     implementation("com.mocharealm.accompanist:lyrics-core:0.4.2")
