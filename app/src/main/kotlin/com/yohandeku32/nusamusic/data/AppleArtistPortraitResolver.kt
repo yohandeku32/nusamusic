@@ -14,8 +14,8 @@ internal fun buildAppleMusicPortraitUrl(name: String): String? = buildAppleArtis
 
 private fun buildAppleArtistCatalogUrl(name: String, storefront: String): String? {
     val artist = ArtistNameUtils.firstArtist(name).trim()
-    if (artist.length !in 2..100 || artist.equals("unknown artist", true) ||
-        artist.equals("artis tidak dikenal", true)) return null
+    if (artist.length !in 2..100 || artist.lowercase(Locale.ROOT) in
+        setOf("unknown artist", "artis tidak dikenal", "<unknown>")) return null
     return "https://itunes.apple.com/search?entity=musicArtist&media=music&attribute=artistTerm" +
         "&limit=10&country=${storefront.uppercase(Locale.ROOT)}&term=" + URLEncoder.encode(artist, "UTF-8")
 }
@@ -85,13 +85,15 @@ internal suspend fun resolveAppleArtistPortrait(
     return appleArtistImageFromPage(html, name)
 }
 
+internal fun appleArtistWordmarkStorefront(locale: Locale = Locale.getDefault()): String =
+    if (locale.language == "id") "id" else
+        locale.country.lowercase(Locale.ROOT).takeIf { it.matches(Regex("[a-z]{2}")) } ?: "us"
+
 internal suspend fun resolveAppleArtistWordmark(
     name: String,
+    storefront: String = appleArtistWordmarkStorefront(),
     request: suspend (String) -> PortraitHttpResponse = ::requestAppleArtistResource
 ): Pair<String, String>? {
-    val locale = Locale.getDefault()
-    val storefront = if (locale.language == "id") "id" else
-        locale.country.lowercase(Locale.ROOT).takeIf { it.matches(Regex("[a-z]{2}")) } ?: "us"
     val (page, html) = fetchAppleArtistPage(name, storefront, request) ?: return null
     val artistId = URI(page).path.substringAfterLast('/')
     val image = appleArtistWordmarkFromServerData(html, artistId) ?: appleArtistWordmarkFromPage(html)

@@ -140,6 +140,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -2315,6 +2316,14 @@ private fun NusaMusicApp(
     // Immersive opens library and artist overlays from its single player page.
     // Other presentations use the horizontal pager for the library.
     val artistPageEnabled = playerPresentationMode == PlayerPresentationMode.IMMERSIVE_ARTWORK
+    val artistPrefetchLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(songs, artistPageEnabled, artistPrefetchLifecycle) {
+        if (artistPageEnabled && songs.isNotEmpty()) {
+            artistPrefetchLifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                com.yohandeku32.nusamusic.data.preloadAppleArtistLibrary(context, songs)
+            }
+        }
+    }
     val playerPage = 0
     val libraryPage = 1
     var libraryWasVisible by remember { mutableStateOf(startInLibrary) }
