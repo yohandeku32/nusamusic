@@ -161,6 +161,8 @@ import com.yohandeku32.nusamusic.data.AudioCodecInfo
 import com.yohandeku32.nusamusic.data.AudioCodecLoader
 import com.yohandeku32.nusamusic.data.ArtistNameUtils
 import com.yohandeku32.nusamusic.data.AppleArtistPortraitLoader
+import com.yohandeku32.nusamusic.data.AppleSongwriterLoader
+import com.yohandeku32.nusamusic.data.ArtistLogoLoader
 import com.yohandeku32.nusamusic.data.portraitPrefetchArtists
 import com.yohandeku32.nusamusic.data.MusicRepository
 import com.yohandeku32.nusamusic.data.MediaStoreCheckpoint
@@ -1494,6 +1496,7 @@ class MainActivity : FragmentActivity() {
                         delay(if (index == 0) 120L else 500L + (index - 1) * 140L)
                         artistPortraitSlots.withPermit {
                             AppleArtistPortraitLoader.warm(this@MainActivity, name)
+                            if (index < 3) ArtistLogoLoader.warm(this@MainActivity, name)
                         }
                     }
                 }
@@ -2064,11 +2067,12 @@ private fun NusaMusicApp(
     LaunchedEffect(songs) {
         AudioCodecLoader.warmVerifiedBadges(context, songs)
     }
-    var onlineLyricsEnabled by remember {
+    var onlineLyricsPreference by remember {
         mutableStateOf(context.getSharedPreferences(
             "ui_preferences", android.content.Context.MODE_PRIVATE
         ).getBoolean("online_lyrics_enabled", true))
     }
+    val onlineLyricsEnabled = ONLINE_LYRICS_AVAILABLE && onlineLyricsPreference
     val lyricsState = remember(context) { ImmersiveLyricsState(LyricsRepository(context)) }
     LaunchedEffect(currentSong?.uri, lyricsMetadataGeneration, onlineLyricsEnabled) {
         val activeSong = currentSong ?: return@LaunchedEffect
@@ -2140,6 +2144,17 @@ private fun NusaMusicApp(
             )
         )
     }
+    val creditSong = currentSong.takeIf { playerPresentationMode == PlayerPresentationMode.IMMERSIVE_ARTWORK }
+    var songwriterNames by remember(creditSong) {
+        mutableStateOf(creditSong?.let(AppleSongwriterLoader::cached).orEmpty())
+    }
+    LaunchedEffect(creditSong) {
+        val song = creditSong ?: return@LaunchedEffect
+        if (songwriterNames.isEmpty()) {
+            delay(250L)
+            songwriterNames = AppleSongwriterLoader.load(song)
+        }
+    }
     // Cover the brief startup window before Media3 restores its queue.
     // The queue lookahead also includes this Artist; the loader shares cache
     // and de-duplicates requests when both paths are active.
@@ -2150,6 +2165,9 @@ private fun NusaMusicApp(
         val name = ArtistNameUtils.firstArtist(currentSong?.artist)
         if (name.isBlank()) return@LaunchedEffect
         delay(380L)
+        if (playerPresentationMode == PlayerPresentationMode.IMMERSIVE_ARTWORK) {
+            launch { ArtistLogoLoader.warm(context, name) }
+        }
         AppleArtistPortraitLoader.warm(context, name)
     }
     // This option themes ONLY the Immersive song library and its search.
@@ -2533,10 +2551,11 @@ private fun NusaMusicApp(
                         lyricsState.load(it, scope, retry = true, onlineEnabled = onlineLyricsEnabled)
                     }
                 },
+                onlineLyricsAvailable = ONLINE_LYRICS_AVAILABLE,
                 onlineLyricsEnabled = onlineLyricsEnabled,
                 onOnlineLyricsChange = { enabled ->
-                    if (onlineLyricsEnabled != enabled) {
-                        onlineLyricsEnabled = enabled
+                    if (ONLINE_LYRICS_AVAILABLE && onlineLyricsPreference != enabled) {
+                        onlineLyricsPreference = enabled
                         uiPrefs.edit().putBoolean("online_lyrics_enabled", enabled).apply()
                         currentSong?.let {
                             lyricsState.load(it, scope, retry = true, onlineEnabled = enabled)
@@ -2734,7 +2753,6 @@ private fun NusaMusicApp(
                         val playerViewportHeight = maxHeight
                         if (playerPresentationMode == PlayerPresentationMode.IMMERSIVE_ARTWORK) {
                             PlayerScaleHost(playerScale) {
-                                val lyricCredits = currentSong?.let { lyricsState.forSong(it).data?.ttmlCredits }
                                 ImmersiveArtworkPlayer(
                                     miniLyrics = if (miniLyricsEnabled && LYRICS_ENABLED) ({ lightMode ->
                                         if (!showSettings && pagerState.settledPage == playerPage) {
@@ -2745,7 +2763,7 @@ private fun NusaMusicApp(
                                         }
                                     }) else null,
                                     title = currentSong?.title ?: nusaText("Pilih lagu", "Choose a song"),
-                                    composerNames = lyricCredits?.let { it.songwriters.ifEmpty { it.composers }.joinToString(", ") }.orEmpty(),
+                                    composerNames = songwriterNames.joinToString(", "),
                                     artist = currentSong?.artist ?: nusaText("Perpustakaan musik lokal Anda", "Your local music library"),
                                     titleFontFamily = if (uiPrefs.contains("title_font_family")) titleFontFamily else FontFamily.SansSerif,
                                     titleFontSize = titleFontSize,
@@ -2805,6 +2823,7 @@ private fun NusaMusicApp(
                                         }
                                     },
                                     discoveryOpen = artistOverlayOpen,
+                                    discoverySwipeLeftEnabled = discoveryArtistName == null,
                                     canCloseDiscoveryBySwipe = {
                                         val state = if (discoveryArtistName == null) discoveryListState
                                             else artistPageState.listState
@@ -2909,6 +2928,7 @@ private fun NusaMusicApp(
                                                 ArtworkView(
                                                     song = track,
                                                     maxSizePx = 144,
+                                                    loadDelayMs = 48L,
                                                     loadAllowed = visible,
                                                     allowLargerPreview = false,
                                                     grainOverlay = false,
@@ -2918,12 +2938,6 @@ private fun NusaMusicApp(
                                         )
                                     },
                                     onLibrary = { openImmersiveLibrary() },
-                                    onSwipeRight = {
-                                        val artist = ArtistNameUtils.firstArtist(currentSong?.artist)
-                                        if (artist.isNotBlank()) openDiscoveryArtist(artist)
-                                        else discoveryArtistName = null
-                                        artistOverlayOpen = true
-                                    },
                                     onShare = { onShare(currentSong) },
                                     onSettings = { showSettings = true },
                                     artwork = { artworkModifier, heroHeight, heroWidth ->

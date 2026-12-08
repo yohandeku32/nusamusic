@@ -104,7 +104,8 @@ internal fun PlayerSettingsContent(
     miniLyricsEnabled: Boolean = false,
     onMiniLyricsChange: (Boolean) -> Unit = {},
     immersiveVolumeSliderEnabled: Boolean = true,
-    onImmersiveVolumeSliderChange: (Boolean) -> Unit = {}
+    onImmersiveVolumeSliderChange: (Boolean) -> Unit = {},
+    onlineLyricsAvailable: Boolean = true
 ) {
     val colors = MaterialTheme.colorScheme
     val listState = rememberLazyListState()
@@ -351,16 +352,18 @@ internal fun PlayerSettingsContent(
                         MiniLyricsSetting(miniLyricsEnabled, onMiniLyricsChange)
                         SettingsDivider()
                     }
-                    ArunaSaltTheme { ItemSwitcher(
-                        text = settingsText("Lirik online", "Online lyrics"),
-                        sub = settingsText(
-                            "Cari lirik TTML dan backing vocal dari internet. Jika mati, hanya gunakan lirik yang tersimpan di perangkat.",
-                            "Find TTML and backing vocals online. When off, use only lyrics stored on your device."
-                        ),
-                        state = onlineLyricsEnabled,
-                        onChange = onOnlineLyricsChange
-                    ) }
-                    SettingsDivider()
+                    if (onlineLyricsAvailable) {
+                        ArunaSaltTheme { ItemSwitcher(
+                            text = settingsText("Lirik online", "Online lyrics"),
+                            sub = settingsText(
+                                "Cari lirik TTML dan backing vocal dari internet. Jika mati, hanya gunakan lirik yang tersimpan di perangkat.",
+                                "Find TTML and backing vocals online. When off, use only lyrics stored on your device."
+                            ),
+                            state = onlineLyricsEnabled,
+                            onChange = onOnlineLyricsChange
+                        ) }
+                        SettingsDivider()
+                    }
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = colors.primary.copy(alpha = 0.08f)

@@ -30,6 +30,12 @@ internal object ArtistLogoLoader {
         store.hasPrefetched(context, name)
 
     suspend fun load(context: Context, name: String): ArtistLogo? = store.load(context, name)
+
+    suspend fun warm(context: Context, name: String): Unit = withContext(Dispatchers.IO) {
+        if (buildAppleMusicPortraitUrl(name) != null && !hasPrefetched(context, name) &&
+            AppleArtistPortraitLoader.reserveArtistPrefetch(context, name)
+        ) load(context, name)
+    }
 }
 
 internal class AppleArtistLogoStore(

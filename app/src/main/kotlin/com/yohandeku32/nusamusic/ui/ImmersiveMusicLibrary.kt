@@ -77,6 +77,8 @@ import com.composables.icons.lucide.LocateFixed
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 
 // The CD/Vinyl libraries stay unchanged. Immersive uses inexpensive static
@@ -234,19 +236,25 @@ internal fun ImmersiveMusicLibrary(
     val imeVisible by remember(imeInsets, density) {
         derivedStateOf { imeInsets.getBottom(density) > 0 }
     }
-    val canLoadTrackDetails by remember(listState, imeInsets, density) {
-        derivedStateOf {
-            !listState.isScrollInProgress && !searchDialogOpen &&
-                imeInsets.getBottom(density) == 0
+    // Wait for a stable viewport before scheduling native metadata reads.
+    // Prefetched rows and brief pauses between flings don't enqueue work.
+    LaunchedEffect(isVisible, visibleSongs, searchDialogOpen, imeInsets, density) {
+        if (!isVisible || searchDialogOpen) return@LaunchedEffect
+        snapshotFlow {
+            if (listState.isScrollInProgress || imeInsets.getBottom(density) > 0) {
+                emptyList()
+            } else {
+                listState.layoutInfo.visibleItemsInfo.mapNotNull { item ->
+                    visibleSongs.getOrNull(item.index)?.takeIf { it.id == item.key }?.uri
+                }
+            }
+        }.collectLatest { visibleUris ->
+            if (visibleUris.isEmpty()) return@collectLatest
+            delay(220L)
+            visibleUris.forEach { uri -> AudioCodecLoader.requestHiResBadgeOnce(context, uri) }
         }
     }
-    // Single decoded painter reused by every row (the logo is an 89 KB PNG).
     val hiResPainter = painterResource(id = R.drawable.hi_res_audio_logo)
-
-    // No all-tracks MediaExtractor sweep when Library opens. Native decoding
-    // thousands of files competes with drawing the first frames and the live
-    // blur. Each idle, visible row below requests only its own badge.
-    // Verified Hi-Res badges stay cached by AudioCodecLoader.
 
     // Debounce text locally in the input composable; sort only settled queries
     // off-main to avoid competing with system keyboard animation.
@@ -535,11 +543,9 @@ internal fun ImmersiveMusicLibrary(
                             key = { _, song -> song.id },
                             contentType = { _, _ -> "immersive-track" }
                         ) { index, song ->
-                            val canLoad = isVisible && canLoadTrackDetails
                             ImmersiveTrackRow(
                                 song = song, active = currentSong?.id == song.id,
                                 lightMode = lightMode,
-                                loadMetadata = canLoad,
                                 hiResPainter = hiResPainter,
                                 artwork = { track, imageModifier ->
                                     artwork(track, imageModifier, loadArtwork, index)
@@ -622,7 +628,7 @@ internal fun ImmersiveMusicLibrary(
 
 @Composable
 private fun ImmersiveTrackRow(
-    song: Song, active: Boolean, loadMetadata: Boolean,
+    song: Song, active: Boolean,
     lightMode: Boolean,
     hiResPainter: Painter,
     artwork: @Composable (Song, Modifier) -> Unit,
@@ -631,19 +637,11 @@ private fun ImmersiveTrackRow(
     onAlbum: () -> Unit, onArtist: () -> Unit
 ) {
     val palette = immersiveColors(lightMode)
-    val context = LocalContext.current
-    // This per-song snapshot lookup makes the badge appear as soon as native
-    // metadata finishes, even if the row stays visible throughout a fling.
-    val isHiRes = AudioCodecLoader.isHiResCached(song.uri)
-    var menuOpen by remember { mutableStateOf(false) }
-
-    LaunchedEffect(song.uri, loadMetadata) {
-        if (loadMetadata && !isHiRes) {
-            // Once scheduled, the app-scoped metadata lookup outlives this
-            // recycled row. Revisiting the song never repeats native reads.
-            AudioCodecLoader.requestHiResBadgeOnce(context, song.uri)
-        }
+    // The shared badge map can change without this particular row changing.
+    val isHiRes by remember(song.uri) {
+        derivedStateOf { AudioCodecLoader.isHiResCached(song.uri) }
     }
+    var menuOpen by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
             .clip(RoundedCornerShape(15.dp))

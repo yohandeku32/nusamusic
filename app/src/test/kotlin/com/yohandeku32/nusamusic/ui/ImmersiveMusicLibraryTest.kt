@@ -6,6 +6,8 @@ import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -92,6 +94,9 @@ class ImmersiveMusicLibraryTest {
                             val libraryOpen = androidx.compose.runtime.remember {
                                 androidx.compose.runtime.mutableStateOf(libraryStartsOpen)
                             }
+                            val discoveryOpen = androidx.compose.runtime.remember {
+                                androidx.compose.runtime.mutableStateOf(false)
+                            }
                             ImmersiveArtworkPlayer(
                                 title = "Track 01", artist = "Artist 1", composerNames = "",
                                 titleFontFamily = FontFamily.Default, titleFontSize = 32f,
@@ -99,7 +104,16 @@ class ImmersiveMusicLibraryTest {
                                 isFavorite = false, shuffleEnabled = false, repeatMode = 0,
                                 lyricsOpen = false, lyricsEnabled = true,
                                 onPlayPause = {}, onPrevious = {}, onNext = {}, onShuffle = {},
-                                onRepeat = {}, onFavorite = {}, onLyrics = {}, onDiscovery = {},
+                                onRepeat = {}, onFavorite = {}, onLyrics = {},
+                                onDiscovery = { discoveryOpen.value = true },
+                                discoveryOpen = discoveryOpen.value,
+                                onDiscoveryClose = { discoveryOpen.value = false },
+                                discoveryContent = {
+                                    Column(Modifier.fillMaxSize().testTag("discovery-test")
+                                        .verticalScroll(rememberScrollState())) {
+                                        Spacer(Modifier.height(1800.dp))
+                                    }
+                                },
                                 libraryOpen = libraryOpen.value, libraryLightMode = light, liquidGlassEnabled = false,
                                 libraryContent = { settled, padding ->
                                     library(light, padding, settled, empty, access, importEnabled, activeSong)
@@ -123,6 +137,22 @@ class ImmersiveMusicLibraryTest {
             swipeLeft(startX = width * 0.8f, endX = width * 0.2f, durationMillis = 350)
         }
         compose.onNodeWithTag("library-test").assertIsDisplayed()
+    }
+
+    @Test fun rightSwipeOpensDiscoveryAndLeftSwipeReturnsAfterScrolling() {
+        show(overlay = true, libraryStartsOpen = false)
+        compose.onRoot().performTouchInput {
+            swipeRight(startX = width * 0.2f, endX = width * 0.8f, durationMillis = 350)
+        }
+        val discovery = compose.onNodeWithTag("discovery-test")
+        discovery.assertIsDisplayed()
+        discovery.performTouchInput { swipeUp() }
+        discovery.assertIsDisplayed()
+        discovery.performTouchInput {
+            swipeLeft(startX = width * 0.8f, endX = width * 0.2f, durationMillis = 350)
+        }
+        discovery.assertDoesNotExist()
+        compose.onNodeWithTag("library-test").assertDoesNotExist()
     }
 
     @Test fun visibleRowsCanLoadArtworkDuringDrag() {

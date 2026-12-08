@@ -2,6 +2,7 @@ package com.yohandeku32.nusamusic.ui
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Box
@@ -37,6 +38,7 @@ internal fun ImmersiveArtistPortal(
     onSwipeCancelled: () -> Unit = {},
     canSwipeDown: () -> Boolean = { true },
     swipeFromHeaderOnly: Boolean = false,
+    swipeLeftToClose: Boolean = false,
     profile: @Composable () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -55,14 +57,24 @@ internal fun ImmersiveArtistPortal(
     val swipeAllowed by rememberUpdatedState(canSwipeDown)
     val updateDrag by rememberUpdatedState(onDragFraction)
     val restoreAfterDrag by rememberUpdatedState(onSwipeCancelled)
-    Box(modifier.pointerInput(open, swipeFromHeaderOnly) {
+    // Horizontal carousels get first use of their drag events on the Main pass.
+    val horizontalDismiss = if (swipeLeftToClose) Modifier.pointerInput(Unit) {
+        var distance = 0f
+        val threshold = 72.dp.toPx()
+        detectHorizontalDragGestures(
+            onDragStart = { distance = 0f },
+            onHorizontalDrag = { _, amount -> distance += amount },
+            onDragEnd = { if (distance <= -threshold) closeCallback() }
+        )
+    } else Modifier
+    Box(modifier.then(horizontalDismiss).pointerInput(open, swipeFromHeaderOnly, maxHeaderY) {
         awaitEachGesture {
             val down = awaitFirstDown(
                 requireUnconsumed = false, pass = PointerEventPass.Initial
             )
-            val acceptsStart = open &&
-                (!swipeFromHeaderOnly || down.position.y <= maxHeaderY) &&
-                swipeAllowed()
+            if (!open || (swipeFromHeaderOnly && down.position.y > maxHeaderY) ||
+                !swipeAllowed()
+            ) return@awaitEachGesture
             val touchSlop = viewConfiguration.touchSlop
             var deltaX = 0f
             var deltaY = 0f
@@ -93,9 +105,10 @@ internal fun ImmersiveArtistPortal(
                 val diff = change.position - change.previousPosition
                 deltaX += diff.x
                 deltaY += diff.y
-                if (acceptsStart && !dragCaptured &&
-                    deltaY > touchSlop &&
-                    deltaY > kotlin.math.abs(deltaX) * 1.25f) {
+                if (!dragCaptured &&
+                    (kotlin.math.abs(deltaX) > touchSlop || kotlin.math.abs(deltaY) > touchSlop)
+                ) {
+                    if (deltaY <= touchSlop || deltaY <= kotlin.math.abs(deltaX) * 1.25f) break
                     dragCaptured = true
                 }
                 if (dragCaptured) {
