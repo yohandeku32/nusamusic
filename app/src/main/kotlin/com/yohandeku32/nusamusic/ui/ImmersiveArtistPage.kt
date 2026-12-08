@@ -23,8 +23,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,6 +36,7 @@ import com.yohandeku32.nusamusic.data.AppleMusicAnimatedArtworkLoader
 import com.yohandeku32.nusamusic.data.AppleMusicAlbumInfo
 import com.yohandeku32.nusamusic.data.AppleMusicAlbumInfoLoader
 import com.yohandeku32.nusamusic.data.ArtistLibrary
+import com.yohandeku32.nusamusic.data.ArtistLogoLoader
 import com.yohandeku32.nusamusic.data.ArtistNameUtils
 import com.yohandeku32.nusamusic.data.PlaybackHistory
 import com.yohandeku32.nusamusic.model.Song
@@ -107,6 +110,13 @@ fun ImmersiveArtistPage(
         ) return@LaunchedEffect
         portrait = AppleArtistPortraitLoader.load(context, artist)
     }
+    var artistLogo by remember(artist) { mutableStateOf(ArtistLogoLoader.cached(artist)) }
+    LaunchedEffect(artist, isVisible, selectedAlbumKey) {
+        if (isVisible && selectedAlbumKey == null && artist.isNotBlank() && artistLogo == null) {
+            artistLogo = ArtistLogoLoader.load(artist)
+        }
+    }
+    val logoSource = LocalUriHandler.current
     val portraitOpacity by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (selectedAlbum == null && portrait != null) 1f else 0f,
         animationSpec = androidx.compose.animation.core.tween(260),
@@ -286,15 +296,38 @@ fun ImmersiveArtistPage(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Spacer(Modifier.height(10.dp))
-                            Text(
-                                selectedAlbum?.title?.ifBlank {
-                                    artistText("Album tanpa judul", "Untitled album")
-                                } ?: displayName,
-                                color = artistInk,
-                                fontSize = if (selectedAlbum == null) 42.sp else 37.sp,
-                                lineHeight = if (selectedAlbum == null) 46.sp else 41.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            val logo = artistLogo.takeIf { selectedAlbum == null }
+                            if (logo != null) {
+                                val image = remember(logo) { logo.bitmap.asImageBitmap() }
+                                Image(
+                                    bitmap = image,
+                                    contentDescription = displayName,
+                                    modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth().height(80.dp)
+                                        .clickable(
+                                            onClickLabel = artistText("Lihat sumber logo", "View logo source"),
+                                            onClick = {
+                                                try {
+                                                    logoSource.openUri(logo.sourceUrl)
+                                                } catch (_: IllegalArgumentException) {
+                                                    // No browser is installed to open the source.
+                                                }
+                                            }
+                                        ),
+                                    alignment = Alignment.CenterStart,
+                                    contentScale = ContentScale.Fit,
+                                    colorFilter = if (logo.darkMonochrome) ColorFilter.tint(artistInk) else null
+                                )
+                            } else {
+                                Text(
+                                    selectedAlbum?.title?.ifBlank {
+                                        artistText("Album tanpa judul", "Untitled album")
+                                    } ?: displayName,
+                                    color = artistInk,
+                                    fontSize = if (selectedAlbum == null) 42.sp else 37.sp,
+                                    lineHeight = if (selectedAlbum == null) 46.sp else 41.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                             Spacer(Modifier.height(10.dp))
                             Text(
                                 if (selectedAlbum == null)
