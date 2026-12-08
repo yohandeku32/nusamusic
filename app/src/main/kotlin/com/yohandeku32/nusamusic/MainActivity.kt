@@ -243,6 +243,17 @@ private fun Window.hidePlayerStatusBar() {
 }
 
 class MainActivity : FragmentActivity() {
+    private val playerInsetsController by lazy {
+        WindowCompat.getInsetsController(window, window.decorView)
+    }
+    private val onPlayerInsetsControllable =
+        WindowInsetsControllerCompat.OnControllableInsetsChangedListener { controller, types ->
+            val statusBars = WindowInsetsCompat.Type.statusBars()
+            if ((types and statusBars) != 0 && window.decorView.hasWindowFocus()) {
+                controller.hide(statusBars)
+            }
+        }
+
     private var controller: MediaController? = null
     // Avoid checking every Media3 queue item whenever a carousel disc is tapped.
     private var queuedPlaybackOrder: List<Song>? = null
@@ -532,6 +543,8 @@ class MainActivity : FragmentActivity() {
         // Draw the white player surface underneath the hidden status-bar area,
         // while keeping the Android navigation bar visible.
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.hidePlayerStatusBar()
+        playerInsetsController.addOnControllableInsetsChangedListener(onPlayerInsetsControllable)
 
         // Android 15/16 edge-to-edge ignores a custom navigation-bar color
         // for gesture navigation. The correct solution is to make the system
@@ -1732,6 +1745,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
+        playerInsetsController.removeOnControllableInsetsChangedListener(onPlayerInsetsControllable)
         nextArtistPortraitJob?.cancel()
         nextArtistPortraitJob = null
         nextArtistPortraitIds = emptyList()
