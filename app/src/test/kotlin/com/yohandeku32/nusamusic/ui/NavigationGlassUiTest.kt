@@ -297,10 +297,16 @@ class NavigationGlassUiTest {
         compose.onNodeWithContentDescription("Open lyrics").assertIsDisplayed()
     }
 
-    @Test
-    @Config(sdk = [35])
-    fun refractionShaderCompilesWithTheNativeAndroidRenderer() {
-        assertNotNull(createNavigationRefractionEffect(320f, 64f, 14f, 10f, 9f))
+    @Test fun miniPlayerSurfaceIsOpaqueWhiteOnDarkPages() {
+        player(miniPlayer = true)
+        compose.runOnIdle { discovery.value = true }
+        settle()
+        val bounds = compose.onNodeWithContentDescription("Expand player").getUnclippedBoundsInRoot()
+        val bitmap = image("mini-player-frosted-white")
+        val frost = Color(bitmap.getPixel(((bounds.left.value + bounds.right.value) / 2).roundToInt(),
+            bounds.top.value.roundToInt() + 3))
+        assertTrue(frost.luminance() > 0.85f)
+        bitmap.recycle()
     }
 
     @Test fun legacyGlassPreferenceCannotReintroduceTheOpaqueLayer() {

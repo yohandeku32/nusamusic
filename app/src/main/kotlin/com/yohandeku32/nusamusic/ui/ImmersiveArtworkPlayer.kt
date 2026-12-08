@@ -1,11 +1,10 @@
 package com.yohandeku32.nusamusic.ui
 
-import android.os.Build
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.animateColorAsState
@@ -47,8 +46,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onSizeChanged
@@ -133,6 +130,9 @@ internal fun ImmersiveArtworkPlayer(
     var navigationPillBounds by remember { mutableStateOf<Rect?>(null) }
     var leadingButtonBounds by remember { mutableStateOf<Rect?>(null) }
     val artistLift = remember { Animatable(0f) }
+    val settleMiniPlayer = remember {
+        spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 500f)
+    }
     var portalSettled by remember { mutableStateOf(false) }
     val dragScope = rememberCoroutineScope()
     var dragActive by remember { mutableStateOf(false) }
@@ -165,21 +165,17 @@ internal fun ImmersiveArtworkPlayer(
             // metadata indexing is still deferred until the sheet settles.
             artistLift.animateTo(
                 1f,
-                animationSpec = tween(
-                    durationMillis = when {
-                        releasedDrag -> (340f * (1f - artistLift.value)).toInt().coerceIn(140, 340)
-                        miniPlayerArtwork != null -> 360
-                        libraryOpen -> 300
-                        else -> 350
-                    },
-                    easing = if (releasedDrag) LinearOutSlowInEasing else FastOutSlowInEasing
+                animationSpec = if (releasedDrag) settleMiniPlayer else tween(
+                    durationMillis = if (miniPlayerArtwork != null || libraryOpen) 300 else 350,
+                    easing = FastOutSlowInEasing
                 )
             )
             portalSettled = true
         } else {
             portalSettled = false
             // Continue closing from the actual finger position, not 100%.
-            if (dragActive) {
+            val releasedDrag = dragActive
+            if (releasedDrag) {
                 artistLift.snapTo(dragFraction)
                 dragActive = false
             }
@@ -188,7 +184,8 @@ internal fun ImmersiveArtworkPlayer(
             val remainingMs = (225f * artistLift.value)
                 .toInt().coerceIn(75, 225)
             artistLift.animateTo(
-                0f, animationSpec = tween(remainingMs, easing = FastOutSlowInEasing)
+                0f, animationSpec = if (releasedDrag) settleMiniPlayer
+                    else tween(remainingMs, easing = FastOutSlowInEasing)
             )
             portalMounted = false
         }
@@ -235,8 +232,7 @@ internal fun ImmersiveArtworkPlayer(
                     restorePlayerJob = dragScope.launch {
                         artistLift.snapTo(dragFraction)
                         dragActive = false
-                        val returnDuration = (180f + 100f * artistLift.value).toInt()
-                        artistLift.animateTo(0f, tween(returnDuration, easing = FastOutSlowInEasing))
+                        artistLift.animateTo(0f, settleMiniPlayer)
                         previewingLibrary = false
                     }
                 }
@@ -355,10 +351,6 @@ internal fun ImmersiveArtworkPlayer(
             shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp * progress)
             clip = progress > 0f
         }
-        val backdropLayer = if (liquidGlassEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            rememberGraphicsLayer()
-        } else null
-        val glassBackdrop = backdropLayer.takeIf { overlayOpen && portalSettled && !dragActive }
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().then(minimizeMotion)) {
                 artwork(
@@ -659,7 +651,7 @@ internal fun ImmersiveArtworkPlayer(
                         artistLift.snapTo(releasedAt)
                         dragActive = false
                         artistLift.animateTo(
-                            1f, animationSpec = tween(170, easing = FastOutSlowInEasing)
+                            1f, animationSpec = settleMiniPlayer
                         )
                     }
                 },
@@ -691,8 +683,7 @@ internal fun ImmersiveArtworkPlayer(
                     }
                     else discoveryContent(portalSettled)
                 },
-                // Once the overlay is opaque, only its pixels feed the lens.
-                modifier = Modifier.fillMaxSize().captureNavigationBackdrop(glassBackdrop)
+                modifier = Modifier.fillMaxSize()
             )
             }
         }
@@ -719,9 +710,8 @@ internal fun ImmersiveArtworkPlayer(
             val playerLight = if (lightMode) 1f else 0f
             val libraryLight = if (libraryLightMode) 1f else 0f
             val navigationLight = when {
-                presentingLibrary && miniPlayerArtwork != null -> playerLight + (libraryLight - playerLight) * reveal
+                miniPlayerArtwork != null -> playerLight + (1f - playerLight) * reveal
                 presentingLibrary && portalVisible -> libraryLight
-                portalVisible && miniPlayerArtwork != null -> playerLight * (1f - reveal)
                 else -> playerLight
             }
             val navigationInk = lerp(Color.White, Color(0xFF171A20), navigationLight)
@@ -737,8 +727,8 @@ internal fun ImmersiveArtworkPlayer(
                 anchorX = center - root.left - with(navigationDensity) { width.toPx() / 2f },
                 anchorY = startY + (endY - startY) * reveal - root.top,
                 fullWidth = width,
+                miniPlayerWidth = compactWidth,
                 height = height,
-                glassBackdrop = glassBackdrop,
                 miniReveal = reveal,
                 glassOpacity = if (miniPlayerArtwork != null) reveal else if (portalVisible) 1f else 0f,
                 miniEnabled = miniEnabled,
@@ -773,8 +763,8 @@ private fun ImmersiveOverlayActionPill(
     anchorX: Float,
     anchorY: Float,
     fullWidth: Dp,
+    miniPlayerWidth: Dp,
     height: Dp,
-    glassBackdrop: GraphicsLayer?,
     miniReveal: Float,
     glassOpacity: Float,
     miniEnabled: Boolean,
@@ -810,14 +800,14 @@ private fun ImmersiveOverlayActionPill(
     val miniWidth = ((fullWidth - leadingWidth - libraryActionWidth * 2 - secondActionWidth - castWidth)
         .coerceAtLeast(0.dp) * miniReveal)
     val position = IntOffset(anchorX.roundToInt(), anchorY.roundToInt())
-    val glass = if (glassBackdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        Modifier.navigationLiquidGlass(glassBackdrop, position, lightFraction)
-    } else {
-        Modifier.navigationGlassSurface(lightFraction)
-    }
     Box(Modifier.absoluteOffset { position }.size(fullWidth, height).clipToBounds()) {
         if (glassOpacity > 0f) {
-            Box(Modifier.matchParentSize().graphicsLayer { alpha = glassOpacity }.then(glass))
+            val surface = if (miniPlayer != null) {
+                Modifier.frostedMiniPlayerSurface()
+            } else {
+                Modifier.navigationGlassSurface(lightFraction)
+            }
+            Box(Modifier.matchParentSize().graphicsLayer { alpha = glassOpacity }.then(surface))
         }
         if (miniPlayer != null && lyricsVisibility > 0f) {
             Box(
@@ -840,11 +830,19 @@ private fun ImmersiveOverlayActionPill(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (miniPlayer != null && miniWidth > 0.dp) {
                     Box(Modifier.width(miniWidth).fillMaxHeight().clipToBounds()) {
-                        if (miniWidth >= 40.dp) {
-                            miniPlayer(Modifier.fillMaxSize().graphicsLayer {
-                                alpha = ((miniReveal - 0.12f) / 0.48f).coerceIn(0f, 1f)
-                            })
-                        }
+                        // Keep the dock measured at its final width as its opening is revealed.
+                        // Text and playback buttons retain their positions as the shell expands.
+                        miniPlayer(
+                            Modifier.wrapContentWidth(Alignment.Start, unbounded = true)
+                                .width(miniPlayerWidth)
+                                .fillMaxHeight()
+                                .graphicsLayer {
+                                    alpha = FastOutSlowInEasing.transform(
+                                        ((miniReveal - 0.28f) / 0.50f).coerceIn(0f, 1f)
+                                    )
+                                    translationY = 5.dp.toPx() * (1f - miniReveal)
+                                }
+                        )
                     }
                 }
                 if (leadingWidth > 0.dp) {
