@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -285,17 +286,19 @@ fun ImmersiveArtistPage(
                                     Color.Black.copy(alpha = ArtistHeroTextScrimAlpha),
                                     pageBackground
                                 ))
-                            ).padding(horizontal = 24.dp).padding(bottom = 22.dp)
+                            ).padding(horizontal = 24.dp).padding(bottom = 22.dp),
+                            horizontalAlignment = if (selectedAlbum == null) Alignment.CenterHorizontally
+                                else Alignment.Start
                         ) {
-                            Text(
-                                if (selectedAlbum == null)
-                                    artistText("ARTIS • KOLEKSI LOKAL", "ARTIST • YOUR LIBRARY")
-                                else artistText("ALBUM • KOLEKSI LOKAL", "ALBUM • YOUR LIBRARY"),
-                                color = Color.White.copy(alpha = 0.8f),
-                                fontSize = 11.sp, letterSpacing = 1.4.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(Modifier.height(10.dp))
+                            if (selectedAlbum != null) {
+                                Text(
+                                    artistText("ALBUM • KOLEKSI LOKAL", "ALBUM • YOUR LIBRARY"),
+                                    color = Color.White.copy(alpha = 0.8f),
+                                    fontSize = 11.sp, letterSpacing = 1.4.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(Modifier.height(10.dp))
+                            }
                             val logo = artistLogo.takeIf { selectedAlbum == null }
                             if (logo != null) {
                                 val image = remember(logo) { logo.bitmap.asImageBitmap() }
@@ -313,7 +316,7 @@ fun ImmersiveArtistPage(
                                                 }
                                             }
                                         ),
-                                    alignment = Alignment.CenterStart,
+                                    alignment = Alignment.Center,
                                     contentScale = ContentScale.Fit,
                                     colorFilter = if (logo.darkMonochrome) ColorFilter.tint(artistInk) else null
                                 )
@@ -325,6 +328,7 @@ fun ImmersiveArtistPage(
                                     color = artistInk,
                                     fontSize = if (selectedAlbum == null) 42.sp else 37.sp,
                                     lineHeight = if (selectedAlbum == null) 46.sp else 41.sp,
+                                    textAlign = if (selectedAlbum == null) TextAlign.Center else TextAlign.Start,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -340,7 +344,8 @@ fun ImmersiveArtistPage(
                                     displayName + "  ·  " + selectedAlbum.tracks.size + " songs"
                                 ),
                                 color = Color.White.copy(alpha = 0.73f),
-                                fontSize = 13.sp, fontWeight = FontWeight.Medium
+                                fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                                textAlign = if (selectedAlbum == null) TextAlign.Center else TextAlign.Start
                             )
                         }
                     }
