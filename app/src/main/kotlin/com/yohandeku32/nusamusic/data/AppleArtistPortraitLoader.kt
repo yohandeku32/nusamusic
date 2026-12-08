@@ -57,7 +57,7 @@ internal object AppleArtistPortraitLoader {
 }
 
 internal class AppleArtistPortraitStore(
-    private val request: suspend (String) -> PortraitHttpResponse = ::requestPortraitResource,
+    private val request: suspend (String) -> PortraitHttpResponse = ::requestAppleArtistResource,
     private val clock: () -> Long = System::currentTimeMillis
 ) {
     private val images = object : LruCache<String, Bitmap>(12 * 1024) {
@@ -171,7 +171,7 @@ private const val NOT_FOUND_TTL = 6L * 60 * 60 * 1000
 private const val RETRY_TTL = 30_000L
 private const val MAX_PORTRAIT_BYTES = 2 * 1024 * 1024
 
-private suspend fun requestPortraitResource(urlText: String): PortraitHttpResponse {
+internal suspend fun requestAppleArtistResource(urlText: String): PortraitHttpResponse {
     var next = URL(urlText)
     repeat(3) {
         if (!isApplePortraitResource(next.toString())) throw IOException("Invalid artist resource")
@@ -179,7 +179,7 @@ private suspend fun requestPortraitResource(urlText: String): PortraitHttpRespon
         val connection = (next.openConnection() as HttpURLConnection).apply {
             connectTimeout = 2_000; readTimeout = 3_000; instanceFollowRedirects = false
             setRequestProperty("User-Agent", "Aruna/ArtistPortrait")
-            setRequestProperty("Accept", "application/json,text/html,image/jpeg,image/png")
+            setRequestProperty("Accept", "application/json,text/html,image/jpeg,image/png,image/webp")
         }
         try {
             val status = connection.responseCode
@@ -188,7 +188,11 @@ private suspend fun requestPortraitResource(urlText: String): PortraitHttpRespon
                 return@repeat
             }
             if (status != 200) return PortraitHttpResponse(status, byteArrayOf())
-            val limit = if (next.host.endsWith(".mzstatic.com")) MAX_PORTRAIT_BYTES else 1024 * 1024
+            val limit = when (next.host) {
+                "music.apple.com" -> 4 * 1024 * 1024
+                "itunes.apple.com" -> 1024 * 1024
+                else -> MAX_PORTRAIT_BYTES
+            }
             if (connection.contentLengthLong > limit) throw IOException("Artist response too large")
             val bytes = connection.inputStream.use { input ->
                 val output = ByteArrayOutputStream()

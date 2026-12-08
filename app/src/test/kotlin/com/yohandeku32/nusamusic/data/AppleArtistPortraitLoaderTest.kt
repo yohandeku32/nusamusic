@@ -64,6 +64,21 @@ class AppleArtistPortraitLoaderTest {
             "https://music.apple.com/image/a.jpg")) assertNull(applePortraitImage(url))
     }
 
+    @Test fun wordmarkComesFromApplesArtistHeader() {
+        val logo = "https://is1-ssl.mzstatic.com/image/thumb/LiuVeLmcolE2rmT0Qs3qJQ/400x133bb.webp"
+        val html = """<picture><source srcset="https://is1-ssl.mzstatic.com/image/cover/800x800bb.webp"></picture>
+            <h1 data-testid="artist-expression-header-name">Hindia</h1>
+            <div class="artist-expression-header__logo" data-testid="artist-expression-header-logo">
+                <div data-testid="artwork-component"><picture>
+                    <source srcset="$logo 400w" type="image/webp">
+                    <img src="/assets/artwork/1x1.gif">
+                </picture></div>
+            </div>"""
+        assertEquals(logo, appleArtistWordmarkFromPage(html))
+        assertNull(appleArtistWordmarkFromPage(html.substringBefore("artist-expression-header__logo")))
+        assertNull(appleArtistWordmarkFromPage(html.replace("is1-ssl.mzstatic.com", "is1-ssl.mzstatic.com.example.org")))
+    }
+
     @Test fun rateLimitsAndMalformedRepliesRemainRetryableInsteadOfArtistMisses() = runBlocking {
         for (response in listOf(PortraitHttpResponse(429, byteArrayOf()), PortraitHttpResponse(200, "not json".toByteArray()))) {
             var failed = false

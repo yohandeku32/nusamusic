@@ -23,7 +23,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
@@ -317,8 +316,7 @@ fun ImmersiveArtistPage(
                                             }
                                         ),
                                     alignment = Alignment.Center,
-                                    contentScale = ContentScale.Fit,
-                                    colorFilter = if (logo.darkMonochrome) ColorFilter.tint(artistInk) else null
+                                    contentScale = ContentScale.Fit
                                 )
                             } else {
                                 Text(

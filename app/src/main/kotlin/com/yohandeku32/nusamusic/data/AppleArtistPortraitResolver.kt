@@ -9,12 +9,14 @@ import java.net.URLEncoder
 import java.text.Normalizer
 import java.util.Locale
 
-internal fun buildAppleMusicPortraitUrl(name: String): String? {
+internal fun buildAppleMusicPortraitUrl(name: String): String? = buildAppleArtistCatalogUrl(name, "us")
+
+private fun buildAppleArtistCatalogUrl(name: String, storefront: String): String? {
     val artist = ArtistNameUtils.firstArtist(name).trim()
     if (artist.length !in 2..100 || artist.equals("unknown artist", true) ||
         artist.equals("artis tidak dikenal", true)) return null
     return "https://itunes.apple.com/search?entity=musicArtist&media=music&attribute=artistTerm" +
-        "&limit=10&country=US&term=" + URLEncoder.encode(artist, "UTF-8")
+        "&limit=10&country=${storefront.uppercase(Locale.ROOT)}&term=" + URLEncoder.encode(artist, "UTF-8")
 }
 
 private fun portraitMatchName(name: String): String = Normalizer.normalize(name, Normalizer.Form.NFKC)
@@ -22,7 +24,7 @@ private fun portraitMatchName(name: String): String = Normalizer.normalize(name,
 
 internal data class PortraitHttpResponse(val status: Int, val bytes: ByteArray, val contentType: String = "")
 
-internal fun appleArtistPage(catalog: String, artist: String): String? {
+internal fun appleArtistPage(catalog: String, artist: String, storefront: String = "us"): String? {
     val results = JSONObject(catalog).getJSONArray("results")
     val target = portraitMatchName(ArtistNameUtils.firstArtist(artist))
     if (target.isBlank()) return null
@@ -38,7 +40,7 @@ internal fun appleArtistPage(catalog: String, artist: String): String? {
             link.path.matches(Regex("/[a-z]{2}/artist/[^/]+/$id"))) {
             return "https://music.apple.com${link.rawPath}"
         }
-        return "https://music.apple.com/us/artist/$id"
+        return "https://music.apple.com/$storefront/artist/$id"
     }
     return null
 }
@@ -75,19 +77,53 @@ internal suspend fun resolveAppleArtistPortrait(
     name: String,
     request: suspend (String) -> PortraitHttpResponse
 ): String? {
-    val search = buildAppleMusicPortraitUrl(name) ?: return null
+    val (page, html) = fetchAppleArtistPage(name, "us", request) ?: return null
+    if (!html.contains("application/ld+json", ignoreCase = true)) {
+        throw IOException("Artist metadata unavailable at $page")
+    }
+    return appleArtistImageFromPage(html, name)
+}
+
+internal suspend fun resolveAppleArtistWordmark(
+    name: String,
+    request: suspend (String) -> PortraitHttpResponse = ::requestAppleArtistResource
+): Pair<String, String>? {
+    val locale = Locale.getDefault()
+    val storefront = if (locale.language == "id") "id" else
+        locale.country.lowercase(Locale.ROOT).takeIf { it.matches(Regex("[a-z]{2}")) } ?: "us"
+    val (page, html) = fetchAppleArtistPage(name, storefront, request) ?: return null
+    return appleArtistWordmarkFromPage(html)?.let { page to it }
+}
+
+private suspend fun fetchAppleArtistPage(
+    name: String,
+    storefront: String,
+    request: suspend (String) -> PortraitHttpResponse
+): Pair<String, String>? {
+    val search = buildAppleArtistCatalogUrl(name, storefront) ?: return null
     currentCoroutineContext().ensureActive()
     val catalog = request(search)
     if (catalog.status != 200) throw IOException("Artist catalog unavailable: ${catalog.status}")
-    val page = appleArtistPage(catalog.bytes.toString(Charsets.UTF_8), name) ?: return null
+    val page = appleArtistPage(catalog.bytes.toString(Charsets.UTF_8), name, storefront) ?: return null
     currentCoroutineContext().ensureActive()
     val response = request(page)
     if (response.status == 404) return null
     if (response.status != 200) throw IOException("Artist page unavailable: ${response.status}")
     currentCoroutineContext().ensureActive()
-    val html = response.bytes.toString(Charsets.UTF_8)
-    if (!html.contains("application/ld+json", ignoreCase = true)) {
-        throw IOException("Artist page metadata unavailable")
+    return page to response.bytes.toString(Charsets.UTF_8)
+}
+
+private val artistLogoPicture = Regex(
+    """<div\b[^>]*\bdata-testid=["']artist-expression-header-logo["'][^>]*>\s*<div\b[^>]*>\s*<picture\b[^>]*>(.*?)</picture\s*>""",
+    setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
+)
+private val wordmarkImageUrl = Regex("""https://[^\s"'<> ,]+/\d+x\d+[^\s"'<> ,]*\.(?:webp|png)(?=\s|["',]|$)""")
+
+internal fun appleArtistWordmarkFromPage(html: String): String? {
+    val picture = artistLogoPicture.find(html)?.groupValues?.get(1) ?: return null
+    return wordmarkImageUrl.findAll(picture).map { it.value }.firstOrNull { value ->
+        if (!isApplePortraitResource(value)) return@firstOrNull false
+        val uri = URI(value)
+        uri.host?.endsWith(".mzstatic.com") == true && uri.path.startsWith("/image/")
     }
-    return appleArtistImageFromPage(html, name)
 }
