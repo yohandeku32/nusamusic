@@ -113,7 +113,7 @@ fun ImmersiveArtistPage(
     var artistLogo by remember(artist) { mutableStateOf(ArtistLogoLoader.cached(artist)) }
     LaunchedEffect(artist, isVisible, selectedAlbumKey) {
         if (isVisible && selectedAlbumKey == null && artist.isNotBlank() && artistLogo == null) {
-            artistLogo = ArtistLogoLoader.load(artist)
+            artistLogo = ArtistLogoLoader.load(context, artist)
         }
     }
     val logoSource = LocalUriHandler.current

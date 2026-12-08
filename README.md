@@ -31,7 +31,7 @@ The folder scanner recognizes AAC, ALAC, FLAC, M4A, MP3, OGG, OPUS, WAV and WMA 
 
 In Immersive mode, **Discover** opens a feed of albums, artists and recently played songs from your local collection. Artist rankings use listening history recorded on the device. Before there is listening history, the feed shows artists from your library.
 
-Open an artist or album from Discovery to browse that artist's local tracks and albums. Artist pages can show a Deezer portrait and a Last.fm biography. Playback and local browsing work without either service. About Aruna in Settings shows the app version and developer credit.
+Open an artist or album from Discovery to browse that artist's local tracks and albums. Artist pages can show a portrait and wordmark from Apple Music. Aruna prefetches both from scanned artist names in Immersive mode while the app is open. It prioritizes listened-to artists, checks up to 512 artists, and follows a budget of up to 36 new background lookups per day. The page can fetch an uncached artist on demand. About Aruna in Settings shows the app version and developer credit.
 
 ## Lyrics
 
@@ -69,7 +69,7 @@ Local playback does not require an account. Optional features make network reque
 | --- | --- |
 | Online lyrics | Song title, artist, album and duration for matching. |
 | Animated artwork | Song/album metadata for Apple Tall artwork or Spotify Canvas lookup and video downloads. |
-| Artist information | Artist names for portraits and biographies. |
+| Artist information | Artist names from the local library for Apple Music portraits and wordmarks, plus names used to request biographies. |
 
 These lookup features do not upload the audio file. Disable online lyrics and animated artwork in Settings to stop those lookups. Listening history stays on the device. Cached provider content may be unavailable after Android clears app caches.
 

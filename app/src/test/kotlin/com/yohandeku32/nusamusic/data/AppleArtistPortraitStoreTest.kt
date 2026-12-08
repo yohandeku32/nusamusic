@@ -72,6 +72,26 @@ class AppleArtistPortraitStoreTest {
         assertEquals(3, requests.size)
     }
 
+    @Test fun artistWordmarkAndSourceAreRestoredWithoutNetwork() = runBlocking {
+        val logoUrl = "https://is1-ssl.mzstatic.com/image/artist/800x266bb.webp"
+        val pageWithLogo = """
+            <div data-testid="artist-expression-header-logo"><div><picture>
+            <source srcset="$logoUrl 800w">
+            </picture></div></div>
+        """.trimIndent()
+        val loader = AppleArtistLogoStore(request = { url ->
+            when (url) {
+                page -> PortraitHttpResponse(200, pageWithLogo.toByteArray())
+                logoUrl -> PortraitHttpResponse(200, pixels, "image/webp")
+                else -> reply(url)
+            }
+        })
+        assertEquals(page, loader.load(context, "First Singer")?.sourceUrl)
+        val restored = AppleArtistLogoStore(request = { throw AssertionError("Unexpected network request") })
+        assertTrue(restored.hasPrefetched(context, "FIRST SINGER"))
+        assertEquals(page, restored.load(context, "First Singer feat. Guest")?.sourceUrl)
+    }
+
     @Test fun simultaneousForegroundAndWarmupShareTheSameRequests() = runBlocking {
         val store = store { delay(20); reply(it) }
         val portraits = awaitAll(async { store.load(context, "First Singer") },

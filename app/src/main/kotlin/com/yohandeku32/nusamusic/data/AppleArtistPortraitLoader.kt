@@ -37,9 +37,16 @@ internal object AppleArtistPortraitLoader {
         if (artistUrl(artistName) == null) return@withContext null
         cached(artistName)?.let { return@withContext it }
         if (store.hasFreshDiskEntry(context, artistName)) return@withContext load(context, artistName)
-        val key = ArtistNameUtils.cacheKey(artistName)
+        if (reserveArtistPrefetch(context, artistName)) load(context, artistName) else null
+    }
+
+    fun hasPrefetched(context: Context, name: String): Boolean =
+        cached(name) != null || store.hasFreshDiskEntry(context, name)
+
+    fun reserveArtistPrefetch(context: Context, name: String): Boolean {
+        val key = ArtistNameUtils.cacheKey(name)
         val now = System.currentTimeMillis()
-        val mayFetch = synchronized(warmupMonitor) {
+        return synchronized(warmupMonitor) {
             val day = now / (24L * 60 * 60 * 1000)
             val prefs = context.applicationContext.getSharedPreferences("apple_artist_prefetch_budget_v2", Context.MODE_PRIVATE)
             if (day != automaticFetchDay) { automaticFetchDay = day; automaticFetchKeys.clear() }
@@ -52,7 +59,6 @@ internal object AppleArtistPortraitLoader {
                 }
             }
         }
-        if (mayFetch) load(context, artistName) else null
     }
 }
 
@@ -63,8 +69,8 @@ internal class AppleArtistPortraitStore(
     private val images = object : LruCache<String, Bitmap>(12 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = maxOf(1, value.byteCount / 1024)
     }
-    private val locks = LruCache<String, Mutex>(48)
-    private fun lock(key: String) = synchronized(locks) { locks.get(key) ?: Mutex().also { locks.put(key, it) } }
+    private val locks = Array(64) { Mutex() }
+    private fun lock(key: String) = locks[(key.hashCode() and Int.MAX_VALUE) % locks.size]
     private fun directory(context: Context) = File(context.applicationContext.cacheDir, "apple_artist_portraits_v2")
     private fun fileKey(name: String): String = MessageDigest.getInstance("SHA-256")
         .digest(ArtistNameUtils.cacheKey(name).toByteArray(Charsets.UTF_8))
@@ -122,7 +128,7 @@ internal class AppleArtistPortraitStore(
                     imageFile.setLastModified(clock())
                     missFile.delete()
                     dir.listFiles { file -> file.extension == "img" }?.sortedByDescending { it.lastModified() }
-                        ?.drop(48)?.forEach { file ->
+                        ?.drop(APPLE_ARTIST_PREFETCH_LIMIT)?.forEach { file ->
                             file.delete()
                             File(dir, "${file.nameWithoutExtension}.url").delete()
                         }
