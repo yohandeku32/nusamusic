@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.NusaMusic" parent="android:style/Theme.Material.NoActionBar" />
+    <style name="Theme.NusaMusic" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">#171A20</item>
+        <item name="android:colorBackground">#121212</item>
+    </style>
 </resources>
