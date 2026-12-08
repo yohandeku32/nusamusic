@@ -88,7 +88,10 @@ class ImmersiveArtistHeroTest {
         compose.waitForIdle()
     }
 
-    private fun assertTextFitsHero(text: String): TextLayoutResult {
+    private fun assertTextFitsHero(
+        text: String,
+        withinArtworkHeight: Boolean = true
+    ): TextLayoutResult {
         val results = mutableListOf<TextLayoutResult>()
         val node = compose.onNodeWithText(text)
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
@@ -97,23 +100,33 @@ class ImmersiveArtistHeroTest {
         val textBounds = node.getUnclippedBoundsInRoot()
         val artworkBounds = compose.onNodeWithTag("hero-art").getUnclippedBoundsInRoot()
         assertTrue(textBounds.top >= artworkBounds.top)
-        assertTrue(textBounds.bottom <= artworkBounds.bottom)
+        if (withinArtworkHeight) assertTrue(textBounds.bottom <= artworkBounds.bottom)
         assertTrue(textBounds.left >= artworkBounds.left)
         assertTrue(textBounds.right <= artworkBounds.right)
         return result
     }
 
-    @Test fun shortArtistKeepsOverlayHeight() {
+    @Test fun artistNameOverlapsTheFullWidthPortraitAndOffersPlayback() {
         showPage(song())
-        assertEquals(360f, compose.onNodeWithTag("hero-art")
-            .getUnclippedBoundsInRoot().let { (it.bottom - it.top).value }, 1f)
-        assertTextFitsHero("Test Artist")
+        val artwork = compose.onNodeWithTag("hero-art").getUnclippedBoundsInRoot()
+        val name = compose.onNodeWithText("Test Artist").getUnclippedBoundsInRoot()
+        assertEquals(320f, (artwork.right - artwork.left).value, 1f)
+        assertEquals(332.8f, (artwork.bottom - artwork.top).value, 1f)
+        assertTrue(name.top < artwork.bottom)
+        assertEquals((artwork.left + artwork.right).value, (name.left + name.right).value, 2f)
+        compose.onNodeWithContentDescription("Play").performClick()
+        compose.onNodeWithContentDescription("Shuffle").performClick()
+        compose.runOnIdle { assertEquals(listOf(song(), song()), plays) }
     }
 
-    @Test fun shortArtistKeepsStandaloneHeightAndBackAction() {
+    @Test fun featuredAlbumOpensTheLocalAlbum() {
+        showPage(song())
+        compose.onNodeWithText("1 track in your library").performScrollTo().performClick()
+        compose.onNodeWithText("ALBUM • YOUR LIBRARY").assertExists()
+    }
+
+    @Test fun standaloneArtistKeepsBackAction() {
         showPage(song(), overlay = false)
-        assertEquals(450f, compose.onNodeWithTag("hero-art")
-            .getUnclippedBoundsInRoot().let { (it.bottom - it.top).value }, 1f)
         compose.onNodeWithContentDescription("Back").performClick()
         compose.runOnIdle { assertEquals(1, backCount) }
     }
@@ -124,11 +137,7 @@ class ImmersiveArtistHeroTest {
         for (phoneWidth in listOf(320.dp, 411.dp)) {
             compose.runOnIdle { width.value = phoneWidth }
             compose.waitForIdle()
-            assertTrue(assertTextFitsHero(artist).lineCount > 3)
-            assertTextFitsHero("ARTIST • YOUR LIBRARY")
-            assertTextFitsHero("1 songs  ·  1 albums")
-            assertTrue(compose.onNodeWithTag("hero-art")
-                .getUnclippedBoundsInRoot().let { (it.bottom - it.top).value } > 360f)
+            assertTrue(assertTextFitsHero(artist, withinArtworkHeight = false).lineCount > 3)
         }
     }
 
