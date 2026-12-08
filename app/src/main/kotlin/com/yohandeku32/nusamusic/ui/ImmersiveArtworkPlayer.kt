@@ -24,6 +24,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -810,6 +811,20 @@ private fun ImmersiveOverlayActionPill(
     Box(Modifier.absoluteOffset { position }.size(fullWidth, height).clipToBounds()) {
         if (glassOpacity > 0f) {
             Box(Modifier.matchParentSize().graphicsLayer { alpha = glassOpacity }.then(glass))
+        }
+        if (miniPlayer != null && lyricsVisibility > 0f) {
+            Box(
+                Modifier.align(Alignment.Center)
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .graphicsLayer { alpha = lyricsVisibility }
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(ink.copy(alpha = 0.11f), ink.copy(alpha = 0.05f))
+                        ),
+                        RoundedCornerShape(percent = 50)
+                    )
+            )
         }
         Row(
             Modifier.fillMaxSize(),

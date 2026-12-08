@@ -1,5 +1,6 @@
 package com.yohandeku32.nusamusic.ui
 
+import android.content.res.ColorStateList
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -25,9 +26,18 @@ internal fun ImmersiveCastButton(color: Color, modifier: Modifier = Modifier) {
             val tint = color.toArgb()
             if (button.tag != tint) {
                 button.tag = tint
-                button.setRemoteIndicatorDrawable(
-                    ContextCompat.getDrawable(button.context, R.drawable.ic_aruna_cast_output)
-                        ?.mutate()?.apply { setTint(tint) }
+                val indicator = ContextCompat.getDrawable(button.context, R.drawable.ic_aruna_cast_output)
+                    ?.mutate()
+                button.setRemoteIndicatorDrawable(indicator)
+                indicator?.setTintList(
+                    ColorStateList(
+                        arrayOf(
+                            intArrayOf(-android.R.attr.state_enabled),
+                            intArrayOf(android.R.attr.state_checked),
+                            intArrayOf()
+                        ),
+                        intArrayOf(color.copy(alpha = 0.26f).toArgb(), tint, color.copy(alpha = 0.68f).toArgb())
+                    )
                 )
             }
         }
