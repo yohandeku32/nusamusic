@@ -2,15 +2,18 @@ package com.yohandeku32.nusamusic.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MusicNote
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Shuffle
@@ -19,11 +22,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -35,7 +41,10 @@ import com.yohandeku32.nusamusic.data.AppleArtistPortraitLoader
 import com.yohandeku32.nusamusic.data.AppleMusicAnimatedArtworkLoader
 import com.yohandeku32.nusamusic.data.AppleMusicAlbumInfo
 import com.yohandeku32.nusamusic.data.AppleMusicAlbumInfoLoader
+import com.yohandeku32.nusamusic.data.ArtistAlbum
 import com.yohandeku32.nusamusic.data.ArtistLibrary
+import com.yohandeku32.nusamusic.data.ArtistLogo
+import com.yohandeku32.nusamusic.data.ImmersiveArtworkCache
 import com.yohandeku32.nusamusic.data.ArtistLogoLoader
 import com.yohandeku32.nusamusic.data.ArtistNameUtils
 import com.yohandeku32.nusamusic.data.PlaybackHistory
@@ -44,6 +53,7 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 
 private val artistBase = Color(0xFF090A0D)
+private val artistOverviewBase = Color(0xFF171723)
 private val artistSurface = Color(0xFF17191F)
 private val artistInk = Color(0xFFF7F8FA)
 private val artistMuted = Color(0xFF999EAA)
@@ -52,11 +62,7 @@ internal const val ArtistHeroTextScrimAlpha = 0.72f
 private fun artistText(id: String, en: String): String =
     if (Locale.getDefault().language == "id") id else en
 
-/**
- * Apple Music-inspired artist profile using only the local user's songs.
- * It never downloads Deezer portraits or waits for Last.fm biographies.
- * Local album artwork is deliberately not labeled an official artist portrait.
- */
+/** Artist profile with Apple catalog visuals and playback from the local library. */
 @Composable
 fun ImmersiveArtistPage(
     artistName: String?,
@@ -116,7 +122,18 @@ fun ImmersiveArtistPage(
             artistLogo = ArtistLogoLoader.load(context, artist)
         }
     }
-    val logoSource = LocalUriHandler.current
+    val localBackdrop = heroSong?.let { ImmersiveArtworkCache.cached(it)?.backdrop }
+    val portraitTone by produceState<Color?>(null, portrait, selectedAlbumKey) {
+        value = if (selectedAlbumKey == null) portrait?.let { vinylArtworkColor(it) } else null
+    }
+    val overviewBackground = remember(portraitTone, localBackdrop) {
+        val tone = portraitTone ?: localBackdrop?.let { Color(it) }
+        if (tone == null) artistOverviewBase else lerp(artistOverviewBase, tone, 0.46f)
+    }
+    val featuredAlbum = remember(albums) {
+        albums.asSequence().filter { it.title.isNotBlank() }
+            .maxByOrNull { album -> album.tracks.maxOf { it.dateAddedMs } }
+    }
     val portraitOpacity by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (selectedAlbum == null && portrait != null) 1f else 0f,
         animationSpec = androidx.compose.animation.core.tween(260),
@@ -166,11 +183,11 @@ fun ImmersiveArtistPage(
         )
     }
     MaterialTheme(colorScheme = artistScheme) {
-        // The very last pixel of the hero's artwork fade must match the
-        // surface immediately below it. Using artistBase (#090A0D) here
-        // with a true-black overlay background (#000000) left a visible
-        // horizontal cutoff, especially on moving Apple album artwork.
-        val pageBackground = if (overlayMode) Color.Black else artistBase
+        val pageBackground = when {
+            selectedAlbum == null -> overviewBackground
+            overlayMode -> Color.Black
+            else -> artistBase
+        }
         Box(Modifier.fillMaxSize().background(pageBackground)) {
             LazyColumn(
                 state = listState,
@@ -182,35 +199,48 @@ fun ImmersiveArtistPage(
                     bottom = if (overlayMode) 152.dp else 54.dp
                 )
             ) {
-            item(key = "artist-hero") {
-                Box(
-                    // Full-width, edge-to-edge album art: no little inset
-                    // cover thumbnail and no floating icon overlapping it.
-                    Modifier.fillMaxWidth().heightIn(min = if (overlayMode) 360.dp else 450.dp)
-                        .background(pageBackground)
-                ) {
-                    if (heroSong != null) {
-                        heroArtwork(heroSong, Modifier.matchParentSize())
-                    } else {
-                        Box(
-                            Modifier.matchParentSize().background(
-                                Brush.linearGradient(
-                                    listOf(Color(0xFF343C4C), Color(0xFF151720), artistBase)
-                                )
-                            ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Default.MusicNote, null,
-                                tint = Color.White.copy(alpha = 0.12f),
-                                modifier = Modifier.size(130.dp)
+            if (selectedAlbum == null) {
+                item(key = "artist-hero") {
+                    ArtistOverviewHero(
+                        displayName = displayName,
+                        logo = artistLogo,
+                        background = pageBackground,
+                        showBack = !overlayMode,
+                        onBack = { navigateBack() },
+                        tracks = tracks,
+                        popular = popular,
+                        onPlay = onPlay
+                    ) {
+                        if (heroSong != null && (portrait == null || portraitOpacity < 1f)) {
+                            heroArtwork(heroSong, Modifier.matchParentSize())
+                        }
+                        portrait?.let { photo ->
+                            val image = remember(photo) { photo.asImageBitmap() }
+                            Image(
+                                bitmap = image,
+                                contentDescription = artistText("Foto artis", "Artist portrait"),
+                                contentScale = ContentScale.Crop,
+                                alignment = Alignment.TopCenter,
+                                modifier = Modifier.matchParentSize().graphicsLayer {
+                                    alpha = portraitOpacity
+                                }
                             )
                         }
                     }
-                    // The Apple portrait is for Artist overview only.
-                    // Album detail keeps the LOCAL cover visible until the
-                    // square Apple Music HLS video has rendered a real frame.
-                    if (selectedAlbum != null && isVisible) {
+                }
+                featuredAlbum?.let { album ->
+                    item(key = "artist-featured-album") {
+                        ArtistFeaturedAlbum(album, artwork) { showAlbum(album.key) }
+                    }
+                }
+            } else {
+                item(key = "artist-hero") {
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = if (overlayMode) 360.dp else 450.dp)
+                            .background(pageBackground)
+                    ) {
+                    heroSong?.let { heroArtwork(it, Modifier.matchParentSize()) }
+                    if (isVisible) {
                         animatedSquare?.let { url ->
                             AppleAlbumAnimatedHero(
                                 url = url,
@@ -219,77 +249,60 @@ fun ImmersiveArtistPage(
                             )
                         }
                     }
-                    if (selectedAlbum == null) {
-                        portrait?.let { image ->
-                            Image(
-                                bitmap = image.asImageBitmap(),
-                                contentDescription = artistText(
-                                    "Foto artis: $displayName",
-                                    "Artist portrait: $displayName"
-                                ),
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.matchParentSize().graphicsLayer {
-                                    alpha = portraitOpacity
-                                }
+                        // The album hero is an edge-to-edge video, but its
+                        // lower gradient must land on EXACTLY the same surface
+                        // as the first content row. Multiple eased stops soften
+                        // the handoff without creating a dark horizontal band.
+                        Box(
+                            Modifier.matchParentSize().background(
+                                Brush.verticalGradient(
+                                    0f to Color.Black.copy(alpha = 0.18f),
+                                    0.26f to Color.Transparent,
+                                    0.45f to Color.Black.copy(alpha = 0.08f),
+                                    0.58f to pageBackground.copy(alpha = 0.24f),
+                                    0.70f to pageBackground.copy(alpha = 0.50f),
+                                    0.82f to pageBackground.copy(alpha = 0.77f),
+                                    0.92f to pageBackground.copy(alpha = 0.94f),
+                                    0.98f to pageBackground.copy(alpha = 0.995f),
+                                    1f to pageBackground
+                                )
+                            )
+                        )
+                        if (!overlayMode) IconButton(
+                            onClick = { navigateBack() },
+                            modifier = Modifier.statusBarsPadding()
+                                .padding(start = 16.dp, top = 10.dp)
+                                .size(46.dp).immersiveGlassPill(100.dp)
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = artistText("Kembali", "Back"),
+                                tint = Color.White
                             )
                         }
-                    }
-                    // The album hero is an edge-to-edge video, but its
-                    // lower gradient must land on EXACTLY the same surface
-                    // as the first content row. Multiple eased stops soften
-                    // the handoff without creating a dark horizontal band.
-                    Box(
-                        Modifier.matchParentSize().background(
-                            Brush.verticalGradient(
-                                0f to Color.Black.copy(alpha = 0.18f),
-                                0.26f to Color.Transparent,
-                                0.45f to Color.Black.copy(alpha = 0.08f),
-                                0.58f to pageBackground.copy(alpha = 0.24f),
-                                0.70f to pageBackground.copy(alpha = 0.50f),
-                                0.82f to pageBackground.copy(alpha = 0.77f),
-                                0.92f to pageBackground.copy(alpha = 0.94f),
-                                0.98f to pageBackground.copy(alpha = 0.995f),
-                                1f to pageBackground
-                            )
-                        )
-                    )
-                    if (!overlayMode) IconButton(
-                        onClick = { navigateBack() },
-                        modifier = Modifier.statusBarsPadding()
-                            .padding(start = 16.dp, top = 10.dp)
-                            .size(46.dp).immersiveGlassPill(100.dp)
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = artistText("Kembali", "Back"),
-                            tint = Color.White
-                        )
-                    }
-                    Column(
-                        Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                            .padding(top = 96.dp)
-                    ) {
-                        // Fade into a text-sized scrim so even a wrapped title
-                        // stays protected over a white cover or video frame.
-                        Spacer(
-                            Modifier.fillMaxWidth().height(56.dp).background(
-                                Brush.verticalGradient(listOf(
-                                    Color.Transparent,
-                                    Color.Black.copy(alpha = ArtistHeroTextScrimAlpha)
-                                ))
-                            )
-                        )
                         Column(
-                            Modifier.fillMaxWidth().background(
-                                Brush.verticalGradient(listOf(
-                                    Color.Black.copy(alpha = ArtistHeroTextScrimAlpha),
-                                    pageBackground
-                                ))
-                            ).padding(horizontal = 24.dp).padding(bottom = 22.dp),
-                            horizontalAlignment = if (selectedAlbum == null) Alignment.CenterHorizontally
-                                else Alignment.Start
+                            Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                                .padding(top = 96.dp)
                         ) {
-                            if (selectedAlbum != null) {
+                            // Fade into a text-sized scrim so even a wrapped title
+                            // stays protected over a white cover or video frame.
+                            Spacer(
+                                Modifier.fillMaxWidth().height(56.dp).background(
+                                    Brush.verticalGradient(listOf(
+                                        Color.Transparent,
+                                        Color.Black.copy(alpha = ArtistHeroTextScrimAlpha)
+                                    ))
+                                )
+                            )
+                            Column(
+                                Modifier.fillMaxWidth().background(
+                                    Brush.verticalGradient(listOf(
+                                        Color.Black.copy(alpha = ArtistHeroTextScrimAlpha),
+                                        pageBackground
+                                    ))
+                                ).padding(horizontal = 24.dp).padding(bottom = 22.dp),
+                                horizontalAlignment = Alignment.Start
+                            ) {
                                 Text(
                                     artistText("ALBUM • KOLEKSI LOKAL", "ALBUM • YOUR LIBRARY"),
                                     color = Color.White.copy(alpha = 0.8f),
@@ -297,62 +310,32 @@ fun ImmersiveArtistPage(
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Spacer(Modifier.height(10.dp))
-                            }
-                            val logo = artistLogo.takeIf { selectedAlbum == null }
-                            if (logo != null) {
-                                val image = remember(logo) { logo.bitmap.asImageBitmap() }
-                                Image(
-                                    bitmap = image,
-                                    contentDescription = displayName,
-                                    modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth().height(80.dp)
-                                        .clickable(
-                                            onClickLabel = artistText("Lihat sumber logo", "View logo source"),
-                                            onClick = {
-                                                try {
-                                                    logoSource.openUri(logo.sourceUrl)
-                                                } catch (_: IllegalArgumentException) {
-                                                    // No browser is installed to open the source.
-                                                }
-                                            }
-                                        ),
-                                    alignment = Alignment.Center,
-                                    contentScale = ContentScale.Fit
-                                )
-                            } else {
                                 Text(
-                                    selectedAlbum?.title?.ifBlank {
+                                    selectedAlbum.title.ifBlank {
                                         artistText("Album tanpa judul", "Untitled album")
-                                    } ?: displayName,
-                                    color = artistInk,
-                                    fontSize = if (selectedAlbum == null) 42.sp else 37.sp,
-                                    lineHeight = if (selectedAlbum == null) 46.sp else 41.sp,
-                                    textAlign = if (selectedAlbum == null) TextAlign.Center else TextAlign.Start,
+                                    },
+                                    color = artistInk, fontSize = 37.sp, lineHeight = 41.sp,
                                     fontWeight = FontWeight.Bold
                                 )
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                if (selectedAlbum == null)
+                                Spacer(Modifier.height(10.dp))
+                                val trackCount = selectedAlbum.tracks.size
+                                Text(
                                     artistText(
-                                        tracks.size.toString() + " lagu  ·  " + albums.size + " album",
-                                        tracks.size.toString() + " songs  ·  " + albums.size + " albums"
-                                    )
-                                else artistText(
-                                    displayName + "  ·  " + selectedAlbum.tracks.size + " lagu",
-                                    displayName + "  ·  " + selectedAlbum.tracks.size + " songs"
-                                ),
-                                color = Color.White.copy(alpha = 0.73f),
-                                fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                                textAlign = if (selectedAlbum == null) TextAlign.Center else TextAlign.Start
-                            )
+                                        "$displayName  ·  $trackCount lagu",
+                                        "$displayName  ·  $trackCount songs"
+                                    ),
+                                    color = Color.White.copy(alpha = 0.73f),
+                                    fontSize = 13.sp, fontWeight = FontWeight.Medium
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            if (tracks.isNotEmpty()) {
+            if (selectedAlbum != null) {
                 item(key = "artist-actions") {
-                    val playable = selectedAlbum?.tracks ?: tracks
+                    val playable = selectedAlbum.tracks
                     Row(
                         Modifier.fillMaxWidth()
                             .padding(horizontal = 24.dp)
@@ -574,6 +557,180 @@ fun ImmersiveArtistPage(
                     }
                 }
             }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistOverviewHero(
+    displayName: String,
+    logo: ArtistLogo?,
+    background: Color,
+    showBack: Boolean,
+    onBack: () -> Unit,
+    tracks: List<Song>,
+    popular: List<Song>,
+    onPlay: (Song, List<Song>) -> Unit,
+    image: @Composable BoxScope.() -> Unit
+) {
+    val uriHandler = LocalUriHandler.current
+    var menuOpen by remember(displayName) { mutableStateOf(false) }
+    val fade = remember(background) {
+        Brush.verticalGradient(
+            0f to Color.Black.copy(alpha = 0.14f),
+            0.23f to Color.Transparent,
+            0.48f to Color.Transparent,
+            0.67f to background.copy(alpha = 0.42f),
+            0.81f to background.copy(alpha = 0.91f),
+            1f to background
+        )
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val portraitHeight = (maxWidth * 1.04f).coerceIn(300.dp, 510.dp)
+        Box(
+            Modifier.fillMaxWidth().height(portraitHeight).clipToBounds()
+                .background(lerp(background, artistSurface, 0.5f))
+        ) {
+            image()
+            Box(Modifier.matchParentSize().background(fade))
+        }
+        Column(
+            Modifier.fillMaxWidth()
+                .padding(top = portraitHeight * 0.80f)
+                .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            if (logo != null) {
+                val wordmark = remember(logo) { logo.bitmap.asImageBitmap() }
+                Image(
+                    bitmap = wordmark,
+                    contentDescription = displayName,
+                    modifier = Modifier.widthIn(max = 340.dp).fillMaxWidth().height(72.dp),
+                    colorFilter = ColorFilter.tint(artistInk),
+                    contentScale = ContentScale.Fit
+                )
+            } else {
+                Text(
+                    displayName,
+                    color = artistInk,
+                    fontSize = 38.sp,
+                    lineHeight = 43.sp,
+                    textAlign = TextAlign.Center,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            if (tracks.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ArtistRoundButton(artistText("Acak", "Shuffle"), Lucide.Shuffle) {
+                        val queue = tracks.shuffled()
+                        onPlay(queue.first(), queue)
+                    }
+                    ArtistRoundButton(
+                        artistText("Putar", "Play"), NusaPlayerIcons.Play, primary = true
+                    ) {
+                        onPlay(tracks.first(), tracks)
+                    }
+                    Box {
+                        ArtistRoundButton(
+                            artistText("Opsi artis", "Artist options"), Icons.Default.MoreHoriz
+                        ) { menuOpen = true }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text(artistText("Putar lagu populer", "Play top songs")) },
+                                onClick = {
+                                    menuOpen = false
+                                    onPlay(popular.first(), popular)
+                                }
+                            )
+                            if (logo != null) {
+                                DropdownMenuItem(
+                                    text = { Text(artistText("Lihat sumber logo", "View logo source")) },
+                                    onClick = {
+                                        menuOpen = false
+                                        runCatching { uriHandler.openUri(logo.sourceUrl) }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (showBack) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.statusBarsPadding().padding(start = 16.dp, top = 10.dp)
+                    .size(48.dp).background(artistBase.copy(alpha = 0.65f), CircleShape)
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = artistText("Kembali", "Back"),
+                    tint = artistInk
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistRoundButton(
+    label: String,
+    icon: ImageVector,
+    primary: Boolean = false,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.size(if (primary) 64.dp else 48.dp),
+        shape = CircleShape,
+        color = if (primary) artistInk else Color.White.copy(alpha = 0.12f),
+        contentColor = if (primary) artistOverviewBase else artistInk,
+        border = if (primary) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, label, modifier = Modifier.size(if (primary) 30.dp else 22.dp))
+        }
+    }
+}
+
+@Composable
+private fun ArtistFeaturedAlbum(
+    album: ArtistAlbum,
+    artwork: @Composable (Song, Modifier) -> Unit,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White.copy(alpha = 0.08f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
+    ) {
+        Row(
+            Modifier.padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(68.dp).clip(RoundedCornerShape(8.dp)).background(artistSurface)) {
+                artwork(album.tracks.first(), Modifier.fillMaxSize())
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    album.title, color = artistInk, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(4.dp))
+                val count = album.tracks.size
+                val trackLabel = if (count == 1) "track" else "tracks"
+                Text(
+                    artistText("$count lagu di koleksimu", "$count $trackLabel in your library"),
+                    color = artistInk.copy(alpha = 0.76f), fontSize = 12.sp
+                )
             }
         }
     }
