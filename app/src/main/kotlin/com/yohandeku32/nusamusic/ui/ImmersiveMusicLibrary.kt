@@ -9,7 +9,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -142,7 +144,7 @@ private fun findImmersiveSongs(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun ImmersiveMusicLibrary(
     songs: List<Song>,
@@ -161,13 +163,12 @@ internal fun ImmersiveMusicLibrary(
     onTogglePlay: () -> Unit,
     onScanMusic: () -> Unit,
     onRequestPermission: () -> Unit,
-    // The third argument gates uncached cover IO until the portal settles;
-    // the fourth spreads first-screen loads across frames instead of a burst.
     artwork: @Composable (Song, Modifier, Boolean, Int) -> Unit,
     bottomContentPadding: Dp = 24.dp,
     modifier: Modifier = Modifier,
     onChooseMusicFolder: (() -> Unit)? = null,
-    onOpenSettings: (() -> Unit)? = null
+    onOpenSettings: (() -> Unit)? = null,
+    loadArtwork: Boolean = isVisible
 ) {
     val palette = immersiveColors(lightMode)
     val context = LocalContext.current
@@ -207,7 +208,10 @@ internal fun ImmersiveMusicLibrary(
         mutableStateOf(ImmersiveBaseOrderCache.get(songs, sort) ?: songs)
     }
     val currentlyVisible by rememberUpdatedState(isVisible)
-    val listState = rememberLazyListState()
+    // Prepare nearby rows before they enter the viewport and retain a short
+    // window of previous rows when the user reverses the scroll.
+    val cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = 0.75f, behindFraction = 0.25f) }
+    val listState = rememberLazyListState(cacheWindow = cacheWindow)
     val scrollScope = androidx.compose.runtime.rememberCoroutineScope()
     var pendingLocateSongId by remember { mutableStateOf<Long?>(null) }
     // Locate by track ID: search and sorting can change the row index.
@@ -538,7 +542,7 @@ internal fun ImmersiveMusicLibrary(
                                 loadMetadata = canLoad,
                                 hiResPainter = hiResPainter,
                                 artwork = { track, imageModifier ->
-                                    artwork(track, imageModifier, isVisible, index)
+                                    artwork(track, imageModifier, loadArtwork, index)
                                 },
                                 onPlay = { onPlay(song, visibleSongs) },
                                 onPlayNext = { onPlayNext(song) },
