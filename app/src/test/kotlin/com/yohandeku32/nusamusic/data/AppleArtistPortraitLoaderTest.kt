@@ -64,6 +64,26 @@ class AppleArtistPortraitLoaderTest {
             "https://music.apple.com/image/a.jpg")) assertNull(applePortraitImage(url))
     }
 
+    @Test fun hindiaWordmarkResolvesFromTheUnrenderedAppleArtistPage() = runBlocking {
+        val artistId = "1440146558"
+        val page = "https://music.apple.com/id/artist/hindia/$artistId"
+        val logoBase = "https://is1-ssl.mzstatic.com/image/thumb/LiuVeLmcolE2rmT0Qs3qJQ/"
+        val catalog = """{"results":[{"wrapperType":"artist","artistName":"Hindia","artistId":$artistId,"artistLinkUrl":"$page"}]}"""
+        val html = """<script type="application/json" id="serialized-server-data">{"data":[{"data":{"sections":[
+            {"itemKind":"artistDetailHeader","items":[{"id":"999","artistLogo":{"dictionary":{"url":"https://is1-ssl.mzstatic.com/image/wrong/{w}x{h}{c}.{f}"}}}]},
+            {"itemKind":"artistDetailHeader","items":[{"id":"$artistId","artistLogo":{"dictionary":{"url":"${logoBase}{w}x{h}{c}.{f}"},"cropStyle":"bb"}}]}
+        ]}}]}</script>"""
+        val requests = mutableListOf<String>()
+        val result = resolveAppleArtistWordmark("Hindia") { url ->
+            requests += url
+            PortraitHttpResponse(200, (if (url == page) html else catalog).toByteArray())
+        }
+        assertEquals(page to "${logoBase}800x266bb.webp", result)
+        assertEquals(2, requests.size)
+        assertNull(appleArtistWordmarkFromServerData(html, "123"))
+        assertNull(appleArtistWordmarkFromServerData(html.replace("artistLogo", "circleArtwork"), artistId))
+    }
+
     @Test fun wordmarkComesFromApplesArtistHeader() {
         val logo = "https://is1-ssl.mzstatic.com/image/thumb/LiuVeLmcolE2rmT0Qs3qJQ/400x133bb.webp"
         val html = """<picture><source srcset="https://is1-ssl.mzstatic.com/image/cover/800x800bb.webp"></picture>

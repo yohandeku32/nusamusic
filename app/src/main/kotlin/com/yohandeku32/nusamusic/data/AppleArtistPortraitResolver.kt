@@ -2,6 +2,7 @@ package com.yohandeku32.nusamusic.data
 
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URI
@@ -92,7 +93,9 @@ internal suspend fun resolveAppleArtistWordmark(
     val storefront = if (locale.language == "id") "id" else
         locale.country.lowercase(Locale.ROOT).takeIf { it.matches(Regex("[a-z]{2}")) } ?: "us"
     val (page, html) = fetchAppleArtistPage(name, storefront, request) ?: return null
-    return appleArtistWordmarkFromPage(html)?.let { page to it }
+    val artistId = URI(page).path.substringAfterLast('/')
+    val image = appleArtistWordmarkFromServerData(html, artistId) ?: appleArtistWordmarkFromPage(html)
+    return image?.let { page to it }
 }
 
 private suspend fun fetchAppleArtistPage(
@@ -113,6 +116,31 @@ private suspend fun fetchAppleArtistPage(
     return page to response.bytes.toString(Charsets.UTF_8)
 }
 
+private val appleArtistServerData = Regex(
+    """<script\b[^>]*\bid=["']serialized-server-data["'][^>]*>(.*?)</script\s*>""",
+    setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
+)
+
+internal fun appleArtistWordmarkFromServerData(html: String, artistId: String): String? {
+    val serialized = appleArtistServerData.find(html)?.groupValues?.get(1) ?: return null
+    val page = runCatching { JSONObject(serialized) }.getOrNull() ?: return null
+    val artist = page.optJSONArray("data").objects()
+        .flatMap { it.optJSONObject("data")?.optJSONArray("sections").objects() }
+        .filter { it.optString("itemKind") == "artistDetailHeader" }
+        .flatMap { it.optJSONArray("items").objects() }
+        .firstOrNull { it.optString("id") == artistId } ?: return null
+    val logo = artist.optJSONObject("artistLogo") ?: return null
+    val template = logo.optJSONObject("dictionary")?.optString("url") ?: return null
+    if (!template.contains("{w}x{h}{c}.{f}")) return null
+    // Use the 2x WebP rendition from Apple's artist header to preserve transparency.
+    val crop = logo.optString("cropStyle", "bb").takeIf { it.matches(Regex("[a-z]{1,3}")) } ?: "bb"
+    val image = template.replace("{w}x{h}{c}.{f}", "800x266${crop}.webp")
+    return image.takeIf(::isAppleWordmarkImage)
+}
+
+private fun JSONArray?.objects(): Sequence<JSONObject> =
+    if (this == null) emptySequence() else (0 until length()).asSequence().mapNotNull { optJSONObject(it) }
+
 private val artistLogoPicture = Regex(
     """<div\b[^>]*\bdata-testid=["']artist-expression-header-logo["'][^>]*>\s*<div\b[^>]*>\s*<picture\b[^>]*>(.*?)</picture\s*>""",
     setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
@@ -121,9 +149,12 @@ private val wordmarkImageUrl = Regex("""https://[^\s"'<> ,]+/\d+x\d+[^\s"'<> ,]*
 
 internal fun appleArtistWordmarkFromPage(html: String): String? {
     val picture = artistLogoPicture.find(html)?.groupValues?.get(1) ?: return null
-    return wordmarkImageUrl.findAll(picture).map { it.value }.firstOrNull { value ->
-        if (!isApplePortraitResource(value)) return@firstOrNull false
-        val uri = URI(value)
-        uri.host?.endsWith(".mzstatic.com") == true && uri.path.startsWith("/image/")
-    }
+    return wordmarkImageUrl.findAll(picture).map { it.value }.firstOrNull(::isAppleWordmarkImage)
+}
+
+private fun isAppleWordmarkImage(value: String): Boolean {
+    if (!isApplePortraitResource(value)) return false
+    val uri = URI(value)
+    return uri.host?.endsWith(".mzstatic.com") == true && uri.path.startsWith("/image/") &&
+        (uri.path.endsWith(".webp") || uri.path.endsWith(".png"))
 }
