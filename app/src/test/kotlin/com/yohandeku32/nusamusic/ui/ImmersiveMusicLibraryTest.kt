@@ -105,11 +105,12 @@ class ImmersiveMusicLibraryTest {
                                 lyricsOpen = false, lyricsEnabled = true,
                                 onPlayPause = {}, onPrevious = {}, onNext = {}, onShuffle = {},
                                 onRepeat = {}, onFavorite = {}, onLyrics = {},
-                                onDiscovery = { discoveryOpen.value = true },
+                                onDiscovery = { error("A right swipe must open the artist directly") },
+                                onSwipeRight = { discoveryOpen.value = true },
                                 discoveryOpen = discoveryOpen.value,
                                 onDiscoveryClose = { discoveryOpen.value = false },
                                 discoveryContent = {
-                                    Column(Modifier.fillMaxSize().testTag("discovery-test")
+                                    Column(Modifier.fillMaxSize().testTag("artist-profile-test")
                                         .verticalScroll(rememberScrollState())) {
                                         Spacer(Modifier.height(1800.dp))
                                     }
@@ -139,19 +140,19 @@ class ImmersiveMusicLibraryTest {
         compose.onNodeWithTag("library-test").assertIsDisplayed()
     }
 
-    @Test fun rightSwipeOpensDiscoveryAndLeftSwipeReturnsAfterScrolling() {
+    @Test fun rightSwipeOpensArtistAndLeftSwipeReturnsAfterScrolling() {
         show(overlay = true, libraryStartsOpen = false)
         compose.onRoot().performTouchInput {
             swipeRight(startX = width * 0.2f, endX = width * 0.8f, durationMillis = 350)
         }
-        val discovery = compose.onNodeWithTag("discovery-test")
-        discovery.assertIsDisplayed()
-        discovery.performTouchInput { swipeUp() }
-        discovery.assertIsDisplayed()
-        discovery.performTouchInput {
+        val profile = compose.onNodeWithTag("artist-profile-test")
+        profile.assertIsDisplayed()
+        profile.performTouchInput { swipeUp() }
+        profile.assertIsDisplayed()
+        profile.performTouchInput {
             swipeLeft(startX = width * 0.8f, endX = width * 0.2f, durationMillis = 350)
         }
-        discovery.assertDoesNotExist()
+        profile.assertDoesNotExist()
         compose.onNodeWithTag("library-test").assertDoesNotExist()
     }
 

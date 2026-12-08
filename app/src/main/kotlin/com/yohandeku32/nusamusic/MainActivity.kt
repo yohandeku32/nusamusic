@@ -2044,6 +2044,7 @@ private fun NusaMusicApp(
     var showSettings by remember { mutableStateOf(false) }
     var artistOverlayOpen by remember { mutableStateOf(false) }
     var discoveryArtistName by remember { mutableStateOf<String?>(null) }
+    var artistOpenedFromPlayer by remember { mutableStateOf(false) }
     val discoveryListState = androidx.compose.foundation.lazy.rememberLazyListState()
     var libraryOverlayOpen by remember { mutableStateOf(startInLibrary) }
     // Decode animated artwork only after either immersive overlay has fully
@@ -2818,12 +2819,21 @@ private fun NusaMusicApp(
                                             lyricsRequested = false
                                             showPlaybackQueue = false
                                             discoveryArtistName = null
+                                            artistOpenedFromPlayer = false
                                             libraryOverlayOpen = false
                                             artistOverlayOpen = true
                                         }
                                     },
+                                    onSwipeRight = {
+                                        val artist = ArtistNameUtils.firstArtist(currentSong?.artist)
+                                        if (artist.isNotBlank()) {
+                                            artistOpenedFromPlayer = true
+                                            openDiscoveryArtist(artist)
+                                            artistOverlayOpen = true
+                                        }
+                                    },
                                     discoveryOpen = artistOverlayOpen,
-                                    discoverySwipeLeftEnabled = discoveryArtistName == null,
+                                    discoverySwipeLeftEnabled = discoveryArtistName == null || artistOpenedFromPlayer,
                                     canCloseDiscoveryBySwipe = {
                                         val state = if (discoveryArtistName == null) discoveryListState
                                             else artistPageState.listState
@@ -2863,7 +2873,10 @@ private fun NusaMusicApp(
                                             currentSong = currentSong,
                                             isVisible = artistOverlayOpen,
                                             state = artistPageState,
-                                            onBack = { discoveryArtistName = null },
+                                            onBack = {
+                                                if (artistOpenedFromPlayer) artistOverlayOpen = false
+                                                else discoveryArtistName = null
+                                            },
                                             onPlay = onPlay,
                                             artwork = { song, modifier ->
                                                 ArtworkView(song, maxSizePx = 512, modifier = modifier,

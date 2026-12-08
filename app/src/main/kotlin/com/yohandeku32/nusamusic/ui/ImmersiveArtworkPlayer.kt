@@ -97,6 +97,7 @@ internal fun ImmersiveArtworkPlayer(
     onFavorite: () -> Unit,
     onLyrics: () -> Unit,
     onDiscovery: () -> Unit,
+    onSwipeRight: () -> Unit = {},
     discoveryOpen: Boolean = false,
     discoverySwipeLeftEnabled: Boolean = true,
     canCloseDiscoveryBySwipe: () -> Boolean = { true },
@@ -362,7 +363,7 @@ internal fun ImmersiveArtworkPlayer(
                 // playback controls are layered above this touch surface.
                 if (!portalVisible && !detailsOpen) {
                     val openLibrary by androidx.compose.runtime.rememberUpdatedState(onLibrary)
-                    val openDiscovery by rememberUpdatedState(onDiscovery)
+                    val openArtist by rememberUpdatedState(onSwipeRight)
                     Box(Modifier.matchParentSize().pointerInput(Unit) {
                         var distance = 0f
                         val thresholdPx = 72.dp.toPx()
@@ -375,7 +376,7 @@ internal fun ImmersiveArtworkPlayer(
                             onDragEnd = {
                                 when {
                                     distance <= -thresholdPx -> openLibrary()
-                                    distance >= thresholdPx -> openDiscovery()
+                                    distance >= thresholdPx -> openArtist()
                                     else -> Unit
                                 }
                             },
