@@ -4,4 +4,7 @@
         <item name="colorPrimary">#171A20</item>
         <item name="android:colorBackground">#121212</item>
     </style>
+    <style name="Theme.NusaMusic.Player" parent="Theme.NusaMusic">
+        <item name="android:windowFullscreen">true</item>
+    </style>
 </resources>
