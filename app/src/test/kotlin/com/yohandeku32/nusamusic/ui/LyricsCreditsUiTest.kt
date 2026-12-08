@@ -97,7 +97,7 @@ class LyricsCreditsUiTest {
 
     @Test fun missingCreditsRetainTheExistingUnknownState() {
         show(EmbeddedLyricsSelector.select(listOf("[00:01]Halo"), 10_000))
-        compose.onNodeWithText("Unknown songwriter").assertIsDisplayed()
+        compose.onNodeWithText("Credits unavailable").assertIsDisplayed()
         compose.onNodeWithText("SONGWRITERS").assertIsDisplayed()
         compose.onNodeWithText("Written by").assertDoesNotExist()
     }
@@ -113,7 +113,7 @@ class LyricsCreditsUiTest {
 
     @Test fun aFileComposerCannotFillAHeaderWithoutTtmlAuthorship() {
         show(EmbeddedLyricsSelector.select(listOf("[00:01]Halo"), 10_000, SongCredits(listOf("Tagged composer"))))
-        compose.onNodeWithText("Unknown songwriter").assertIsDisplayed()
+        compose.onNodeWithText("Credits unavailable").assertIsDisplayed()
         compose.onNodeWithText("SONGWRITERS").assertIsDisplayed()
         compose.onAllNodesWithText("Tagged composer").assertCountEquals(1)
     }

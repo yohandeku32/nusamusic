@@ -98,6 +98,7 @@ internal fun ImmersiveArtworkPlayer(
     onLyrics: () -> Unit,
     onDiscovery: () -> Unit,
     discoveryOpen: Boolean = false,
+    discoverySwipeLeftEnabled: Boolean = true,
     canCloseDiscoveryBySwipe: () -> Boolean = { true },
     onDiscoveryClose: () -> Unit = {},
     discoveryContent: @Composable (Boolean) -> Unit = {},
@@ -118,7 +119,6 @@ internal fun ImmersiveArtworkPlayer(
     modifier: Modifier = Modifier,
     contentInsets: WindowInsets = WindowInsets.safeDrawing,
     miniLyrics: (@Composable (Boolean) -> Unit)? = null,
-    onSwipeRight: () -> Unit = onDiscovery,
     showVolumeSlider: Boolean = false,
     volumeSliderActive: Boolean = true,
     miniPlayerArtwork: (@Composable (Modifier) -> Unit)? = null,
@@ -362,7 +362,7 @@ internal fun ImmersiveArtworkPlayer(
                 // playback controls are layered above this touch surface.
                 if (!portalVisible && !detailsOpen) {
                     val openLibrary by androidx.compose.runtime.rememberUpdatedState(onLibrary)
-                    val openArtist by androidx.compose.runtime.rememberUpdatedState(onSwipeRight)
+                    val openDiscovery by rememberUpdatedState(onDiscovery)
                     Box(Modifier.matchParentSize().pointerInput(Unit) {
                         var distance = 0f
                         val thresholdPx = 72.dp.toPx()
@@ -375,7 +375,7 @@ internal fun ImmersiveArtworkPlayer(
                             onDragEnd = {
                                 when {
                                     distance <= -thresholdPx -> openLibrary()
-                                    distance >= thresholdPx -> openArtist()
+                                    distance >= thresholdPx -> openDiscovery()
                                     else -> Unit
                                 }
                             },
@@ -406,13 +406,13 @@ internal fun ImmersiveArtworkPlayer(
                         }
                 ) {
                     Text(
-                        text = "SONGWRITERS",
+                        text = immersiveText("PENCIPTA LAGU", "SONGWRITERS"),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White.copy(alpha = 0.58f)
                     )
                     Text(
-                        text = composerNames.ifBlank { "Unknown songwriter" },
+                        text = composerNames.ifBlank { immersiveText("Kredit belum tersedia", "Credits unavailable") },
                         fontSize = if (compact) 11.sp else 12.sp,
                         lineHeight = 16.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -665,6 +665,8 @@ internal fun ImmersiveArtworkPlayer(
                         (presentingLibrary || canCloseDiscoveryBySwipe())
                 },
                 swipeFromHeaderOnly = presentingLibrary,
+                swipeLeftToClose = discoveryOpen && portalSettled &&
+                    !presentingLibrary && discoverySwipeLeftEnabled,
                 profile = {
                     if (presentingLibrary) {
                         val navigationTop = navigationPillBounds?.top

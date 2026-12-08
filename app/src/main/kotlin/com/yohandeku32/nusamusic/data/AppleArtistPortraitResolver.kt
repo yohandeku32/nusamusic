@@ -94,10 +94,13 @@ internal suspend fun resolveAppleArtistWordmark(
     storefront: String = appleArtistWordmarkStorefront(),
     request: suspend (String) -> PortraitHttpResponse = ::requestAppleArtistResource
 ): Pair<String, String>? {
-    val (page, html) = fetchAppleArtistPage(name, storefront, request) ?: return null
-    val artistId = URI(page).path.substringAfterLast('/')
-    val image = appleArtistWordmarkFromServerData(html, artistId) ?: appleArtistWordmarkFromPage(html)
-    return image?.let { page to it }
+    for (region in listOf(storefront, "us").distinct()) {
+        val (page, html) = fetchAppleArtistPage(name, region, request) ?: continue
+        val artistId = URI(page).path.substringAfterLast('/')
+        val image = appleArtistWordmarkFromServerData(html, artistId) ?: appleArtistWordmarkFromPage(html)
+        if (image != null) return page to image
+    }
+    return null
 }
 
 private suspend fun fetchAppleArtistPage(
@@ -124,9 +127,8 @@ private val appleArtistServerData = Regex(
 )
 
 internal fun appleArtistWordmarkFromServerData(html: String, artistId: String): String? {
-    val serialized = appleArtistServerData.find(html)?.groupValues?.get(1) ?: return null
-    val page = runCatching { JSONObject(serialized) }.getOrNull() ?: return null
-    val artist = page.optJSONArray("data").objects()
+    val artist = appleMusicServerData(html).orEmpty().asSequence()
+        .flatMap { it.optJSONArray("data").objects() }
         .flatMap { it.optJSONObject("data")?.optJSONArray("sections").objects() }
         .filter { it.optString("itemKind") == "artistDetailHeader" }
         .flatMap { it.optJSONArray("items").objects() }
@@ -140,7 +142,13 @@ internal fun appleArtistWordmarkFromServerData(html: String, artistId: String): 
     return image.takeIf(::isAppleWordmarkImage)
 }
 
-private fun JSONArray?.objects(): Sequence<JSONObject> =
+internal fun appleMusicServerData(html: String): List<JSONObject>? {
+    val serialized = appleArtistServerData.find(html)?.groupValues?.get(1) ?: return null
+    return runCatching { listOf(JSONObject(serialized)) }.getOrNull()
+        ?: runCatching { JSONArray(serialized).objects().toList() }.getOrNull()
+}
+
+internal fun JSONArray?.objects(): Sequence<JSONObject> =
     if (this == null) emptySequence() else (0 until length()).asSequence().mapNotNull { optJSONObject(it) }
 
 private val artistLogoPicture = Regex(
