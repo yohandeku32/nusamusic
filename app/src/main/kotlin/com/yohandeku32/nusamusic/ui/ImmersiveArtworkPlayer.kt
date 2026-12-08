@@ -349,7 +349,7 @@ internal fun ImmersiveArtworkPlayer(
         val backdropLayer = if (liquidGlassEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             rememberGraphicsLayer()
         } else null
-        val glassBackdrop = backdropLayer.takeIf { portalVisible || previewingLibrary }
+        val glassBackdrop = backdropLayer.takeIf { portalSettled && !dragActive }
         Box(Modifier.fillMaxSize().captureNavigationBackdrop(glassBackdrop)) {
             Box(Modifier.fillMaxSize().then(minimizeMotion)) {
                 artwork(
@@ -673,7 +673,11 @@ internal fun ImmersiveArtworkPlayer(
                                     .coerceAtLeast(0f).toDp() + 12.dp
                             }.coerceAtLeast(24.dp)
                         } else 96.dp
-                        libraryContent(portalSettled, libraryBottomPadding)
+                        if (overlayOpen || portalMounted) {
+                            libraryContent(portalSettled, libraryBottomPadding)
+                        } else {
+                            Box(Modifier.fillMaxSize().background(immersiveColors(libraryLightMode).background))
+                        }
                     }
                     else discoveryContent(portalSettled)
                 },
@@ -801,7 +805,7 @@ private fun ImmersiveOverlayActionPill(
     val glass = if (glassBackdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Modifier.navigationLiquidGlass(glassBackdrop, position, lightFraction)
     } else {
-        Modifier.immersiveGlassPill(lightFraction = lightFraction)
+        Modifier.navigationGlassSurface(lightFraction)
     }
     Box(Modifier.absoluteOffset { position }.size(fullWidth, height).clipToBounds()) {
         if (glassOpacity > 0f) {

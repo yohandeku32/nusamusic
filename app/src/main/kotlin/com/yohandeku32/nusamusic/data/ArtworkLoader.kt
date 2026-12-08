@@ -33,6 +33,15 @@ object ArtworkLoader {
         }
     }
 
+    // Large player artwork should not evict a whole screen of list thumbnails.
+    private val thumbnailCache = object : LruCache<String, Bitmap>(24 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+    }
+    private val missingDiskThumbnails = LruCache<String, Boolean>(4_096)
+
+    private fun memoryCache(size: Int): LruCache<String, Bitmap> =
+        if (size <= THUMBNAIL_MAX_EDGE) thumbnailCache else cache
+
     // The CD player, its carousel and the library request different image
     // sizes. Reuse an already decoded album cover immediately instead of
     // showing the placeholder and reopening the same audio file.
@@ -61,7 +70,10 @@ object ArtworkLoader {
             BitmapFactory.decodeFile(
                 file.absolutePath,
                 BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
-            )
+            ) ?: run {
+                file.delete()
+                null
+            }
         }.getOrNull()
 
     // Disk thumbnails replace repeated MediaMetadataRetriever calls once
@@ -85,7 +97,8 @@ object ArtworkLoader {
                     // existing thumbnail while another row decodes it.
                     temporary.copyTo(target, overwrite = false)
                 }
-                if (diskWrites.incrementAndGet() % 40 == 0) {
+                missingDiskThumbnails.remove(key)
+                if (diskWrites.incrementAndGet() % 80 == 0) {
                     dir.listFiles { it -> it.extension == "webp" }
                         ?.sortedByDescending { it.lastModified() }
                         ?.drop(MAX_DISK_THUMBNAILS)
@@ -107,19 +120,19 @@ object ArtworkLoader {
         allowSmallerPreview: Boolean = true
     ): Bitmap? {
         val identity = cacheKey ?: uriString
-        cache.get("$identity@$maxSize")?.let { return it }
+        memoryCache(maxSize).get("$identity@$maxSize")?.let { return it }
         // Prefer images at least as sharp as requested, then a smaller
         // cached preview while the correct size is decoded asynchronously.
         for (size in commonSizes) {
             if (size >= maxSize && size != maxSize) {
-                cache.get("$identity@$size")?.let { return it }
+                memoryCache(size).get("$identity@$size")?.let { return it }
             }
         }
         if (!allowSmallerPreview) return null
         for (index in commonSizes.indices.reversed()) {
             val size = commonSizes[index]
             if (size < maxSize) {
-                cache.get("$identity@$size")?.let { return it }
+                memoryCache(size).get("$identity@$size")?.let { return it }
             }
         }
         return null
@@ -133,7 +146,7 @@ object ArtworkLoader {
         val identity = cacheKey ?: uriString
         for (size in commonSizes) {
             if (size > maxSize) {
-                cache.get("$identity@$size")?.let { return it }
+                memoryCache(size).get("$identity@$size")?.let { return it }
             }
         }
         return null
@@ -143,26 +156,31 @@ object ArtworkLoader {
         context: Context,
         uriString: String,
         maxSize: Int = 512,
-        cacheKey: String? = null
+        cacheKey: String? = null,
+        allowEmbeddedDecode: Boolean = true
     ): Bitmap? = withContext(Dispatchers.IO) {
         val memoryKey = resolvedCacheKey(uriString, maxSize, cacheKey)
-        cache.get(memoryKey)?.let { return@withContext it }
+        val memory = memoryCache(maxSize)
+        memory.get(memoryKey)?.let { return@withContext it }
+        if (!allowEmbeddedDecode && missingDiskThumbnails.get(memoryKey) == true) return@withContext null
         val lock = artworkLocks[(memoryKey.hashCode() and Int.MAX_VALUE) % artworkLocks.size]
         lock.withLock {
-            cache.get(memoryKey)?.let { return@withLock it }
+            memory.get(memoryKey)?.let { return@withLock it }
             decodePermit.withPermit {
-                val thumbnail = if (maxSize <= THUMBNAIL_MAX_EDGE) {
-                    loadDiskThumbnail(context, memoryKey)
-                } else null
-                if (thumbnail != null) {
-                    cache.put(memoryKey, thumbnail)
-                    return@withPermit thumbnail
+                if (maxSize <= THUMBNAIL_MAX_EDGE && missingDiskThumbnails.get(memoryKey) != true) {
+                    val thumbnail = loadDiskThumbnail(context, memoryKey)
+                    if (thumbnail != null) {
+                        memory.put(memoryKey, thumbnail)
+                        return@withPermit thumbnail
+                    }
+                    missingDiskThumbnails.put(memoryKey, true)
                 }
+                if (!allowEmbeddedDecode) return@withPermit null
 
                 val bitmap = cachedLarger(uriString, maxSize, cacheKey)?.let { scaleDown(it, maxSize) }
                     ?: decodeArtwork(context, uriString, maxSize)
                     ?: return@withPermit null
-                cache.put(memoryKey, bitmap)
+                memory.put(memoryKey, bitmap)
                 if (maxSize <= THUMBNAIL_MAX_EDGE) saveDiskThumbnail(context, memoryKey, bitmap)
                 bitmap
             }

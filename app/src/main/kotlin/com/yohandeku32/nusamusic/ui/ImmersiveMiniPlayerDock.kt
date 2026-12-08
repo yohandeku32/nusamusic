@@ -42,15 +42,17 @@ internal fun ImmersiveMiniPlayerControls(
     modifier: Modifier = Modifier
 ) {
     BoxWithConstraints(modifier) {
-        val controlsWidth = maxWidth
+        val controlsWidth = (maxWidth - 24.dp).coerceAtLeast(0.dp)
         val showTitles = controlsWidth >= 144.dp
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             val expandLabel = dockText("Buka pemutar", "Expand player")
             Row(
                 Modifier.weight(1f).fillMaxHeight()
                     .clickable(enabled = enabled, role = Role.Button, onClick = onExpand)
-                    .semantics { contentDescription = expandLabel }
-                    .padding(start = 8.dp),
+                    .semantics { contentDescription = expandLabel },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {

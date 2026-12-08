@@ -4,14 +4,18 @@ import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -22,6 +26,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+
+internal fun Modifier.navigationGlassSurface(lightFraction: Float): Modifier {
+    val top = lerp(Color.White.copy(alpha = 0.17f), Color.White.copy(alpha = 0.35f), lightFraction)
+    val middle = lerp(Color.White.copy(alpha = 0.035f), Color.White.copy(alpha = 0.06f), lightFraction)
+    val base = lerp(Color(0xFF303946).copy(alpha = 0.22f), Color(0xFFE9F1F7).copy(alpha = 0.22f), lightFraction)
+    return immersiveGlassPill(lightFraction = lightFraction)
+        .background(Brush.verticalGradient(0f to top, 0.55f to middle, 1f to base))
+}
 
 internal fun Modifier.captureNavigationBackdrop(layer: GraphicsLayer?): Modifier {
     if (layer == null) return this
@@ -47,15 +59,18 @@ internal fun Modifier.navigationLiquidGlass(
     val lightAmount = rememberUpdatedState(lightFraction)
     val glass = remember(backdrop, lens, position, lightAmount) {
         Modifier.drawWithCache {
+            val resolution = 0.5f
             val padding = 14.dp.roundToPx()
             val sampleSize = IntSize(
-                size.width.roundToInt() + 2 * padding,
-                size.height.roundToInt() + 2 * padding
+                ((size.width + 2 * padding) * resolution).roundToInt().coerceAtLeast(1),
+                ((size.height + 2 * padding) * resolution).roundToInt().coerceAtLeast(1)
             )
+            var recordedOffset: IntOffset? = null
             val effect by lazy {
                 try {
                     createNavigationRefractionEffect(
-                        size.width, size.height, padding.toFloat(), 10.dp.toPx(), 9.dp.toPx()
+                        size.width * resolution, size.height * resolution, padding * resolution,
+                        10.dp.toPx() * resolution, 9.dp.toPx() * resolution
                     ).also { lens.renderEffect = it.asComposeRenderEffect() }
                 } catch (_: IllegalArgumentException) {
                     null
@@ -66,17 +81,25 @@ internal fun Modifier.navigationLiquidGlass(
                 val canSample = drawContext.canvas.nativeCanvas.isHardwareAccelerated &&
                     backdrop.size.width > 0 && backdrop.size.height > 0
                 if (canSample && effect != null) {
-                    // The lens records only the area under the pill and a margin for refraction.
+                    // Keep the cropped lens display list while the pill is in place.
+                    // The referenced backdrop layer still redraws as the list scrolls.
                     val offset = position.value
-                    lens.record(size = sampleSize) {
-                        translate((padding - offset.x).toFloat(), (padding - offset.y).toFloat()) {
-                            drawLayer(backdrop)
+                    if (recordedOffset != offset) {
+                        lens.record(size = sampleSize) {
+                            scale(resolution, resolution, Offset.Zero) {
+                                translate((padding - offset.x).toFloat(), (padding - offset.y).toFloat()) {
+                                    drawLayer(backdrop)
+                                }
+                            }
                         }
+                        recordedOffset = offset
                     }
-                    translate(-padding.toFloat(), -padding.toFloat()) { drawLayer(lens) }
+                    translate(-padding.toFloat(), -padding.toFloat()) {
+                        scale(1f / resolution, 1f / resolution, Offset.Zero) { drawLayer(lens) }
+                    }
                     val tint = lerp(
-                        Color(0xFF181C24).copy(alpha = 0.24f),
-                        Color.White.copy(alpha = 0.18f),
+                        Color(0xFF181C24).copy(alpha = 0.16f),
+                        Color.White.copy(alpha = 0.12f),
                         lightAmount.value
                     )
                     drawRect(tint)
@@ -85,7 +108,7 @@ internal fun Modifier.navigationLiquidGlass(
             }
         }
     }
-    return immersiveGlassPill(lightFraction = lightFraction).then(glass)
+    return navigationGlassSurface(lightFraction).then(glass)
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -120,13 +143,16 @@ private const val NavigationGlassShader = """
         float2 normal = fromAxis / max(radialLength, 0.001);
         float depth = max(0.0, radius - radialLength);
 
-        // Push the sample along the lens normal near the edge. The center is clear.
+        // The body acts as a shallow lens, with stronger bending at the rim.
+        float2 body = clamp(centeredPixel / max(pill * 0.5, float2(1.0)), float2(-1.0), float2(1.0));
         float bend = bendAmount * (1.0 - smoothstep(0.0, edgeWidth, depth));
-        half4 refracted = scene.eval(p - normal * bend);
+        float2 refraction = normal * bend + body * (bendAmount * 0.29);
+        half4 refracted = scene.eval(p - refraction);
 
         float lightAmount = max(0.0, dot(normal, float2(-0.55, -0.835)));
         float rim = 1.0 - smoothstep(0.0, edgeWidth * 0.22, depth);
-        float reflection = rim * (0.09 + 0.36 * lightAmount);
+        float upperSheen = 1.0 - smoothstep(-0.95, 0.38, body.y + body.x * 0.24);
+        float reflection = rim * (0.07 + 0.30 * lightAmount) + 0.025 + 0.13 * upperSheen;
         return half4(mix(float3(refracted.rgb), float3(refracted.a), reflection), refracted.a);
     }
 """
