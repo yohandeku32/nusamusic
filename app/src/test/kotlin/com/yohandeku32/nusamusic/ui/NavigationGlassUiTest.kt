@@ -3,7 +3,10 @@ package com.yohandeku32.nusamusic.ui
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import android.view.ContextThemeWrapper
 import androidx.activity.ComponentActivity
+import androidx.mediarouter.app.MediaRouteButton
+import com.yohandeku32.nusamusic.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -201,6 +204,13 @@ class NavigationGlassUiTest {
         compose.onNodeWithContentDescription("Back to Now Playing").performClick()
         settle()
         compose.onNodeWithContentDescription("Library").assertIsDisplayed()
+    }
+
+    @Test fun castButtonCanBeCreatedWithTheApplicationTheme() {
+        compose.runOnUiThread {
+            val context = ContextThemeWrapper(compose.activity, R.style.Theme_NusaMusic)
+            assertNotNull(MediaRouteButton(context))
+        }
     }
 
     @Test fun downwardSwipeOpensLibraryWithMiniPlayerAndKeepsPlaybackControls() {
