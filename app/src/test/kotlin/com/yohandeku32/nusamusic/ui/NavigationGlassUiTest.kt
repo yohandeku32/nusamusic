@@ -43,6 +43,7 @@ class NavigationGlassUiTest {
     private val reference = mutableStateOf(false)
     private val enabled = mutableStateOf(true)
     private val library = mutableStateOf(false)
+    private val discovery = mutableStateOf(false)
     private val previousLocale = Locale.getDefault()
     private var settings = 0
     private var lyrics = 0
@@ -94,6 +95,8 @@ class NavigationGlassUiTest {
                         onLyrics = { lyrics++ }, onDiscovery = { discoveries++ }, onLibrary = { library.value = true },
                         onHome = { library.value = false }, onLibraryClose = { library.value = false },
                         libraryOpen = library.value, libraryLightMode = light,
+                        discoveryOpen = discovery.value,
+                        discoveryContent = { Box(Modifier.fillMaxSize().background(Color.Black)) },
                         glassArtworkColor = background.value, liquidGlassEnabled = enabled.value,
                         libraryContent = { _, _ -> Box(Modifier.fillMaxSize().background(if (light) Color.White else Color.Black)) },
                         onShare = {}, onSettings = { settings++ },
@@ -211,6 +214,26 @@ class NavigationGlassUiTest {
             val context = ContextThemeWrapper(compose.activity, R.style.Theme_NusaMusic)
             assertNotNull(MediaRouteButton(context))
         }
+    }
+
+    @Test fun discoveryUsesTheSameFullWidthMiniPlayerAsLibrary() {
+        player(miniPlayer = true)
+        compose.runOnIdle { discovery.value = true }
+        settle()
+        val discoveryDock = compose.onNodeWithContentDescription("Expand player")
+            .assertIsDisplayed().getUnclippedBoundsInRoot()
+        compose.onNodeWithContentDescription("Library").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Settings").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Next").assertIsDisplayed().performClick()
+        assertEquals(1, miniNextTaps)
+        compose.runOnIdle {
+            discovery.value = false
+            library.value = true
+        }
+        settle()
+        val libraryDock = compose.onNodeWithContentDescription("Expand player")
+            .assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertEquals(libraryDock, discoveryDock)
     }
 
     @Test fun downwardSwipeOpensLibraryWithMiniPlayerAndKeepsPlaybackControls() {

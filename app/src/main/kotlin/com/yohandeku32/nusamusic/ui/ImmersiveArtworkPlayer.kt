@@ -344,7 +344,7 @@ internal fun ImmersiveArtworkPlayer(
                 64.dp + addedTransportGap)
                 .coerceIn(maxHeight * 0.45f, maxHeight * 0.80f)
         val heroHeight by animateDpAsState(requestedHero, tween(220), label = "immersiveHeroHeight")
-        val isCollapsing = miniPlayerArtwork != null && presentingLibrary && (portalVisible || previewingLibrary)
+        val isCollapsing = miniPlayerArtwork != null && (portalVisible || previewingLibrary)
         val minimizeMotion = Modifier.graphicsLayer {
             val progress = if (isCollapsing) shownProgress().coerceIn(0f, 1f) else 0f
             val scale = 1f - progress * 0.22f
@@ -720,6 +720,7 @@ internal fun ImmersiveArtworkPlayer(
             val navigationLight = when {
                 presentingLibrary && miniPlayerArtwork != null -> playerLight + (libraryLight - playerLight) * reveal
                 presentingLibrary && portalVisible -> libraryLight
+                portalVisible && miniPlayerArtwork != null -> playerLight * (1f - reveal)
                 else -> playerLight
             }
             val navigationInk = lerp(Color.White, Color(0xFF171A20), navigationLight)
@@ -739,7 +740,6 @@ internal fun ImmersiveArtworkPlayer(
                 glassBackdrop = glassBackdrop,
                 miniReveal = reveal,
                 glassOpacity = if (miniPlayerArtwork != null) reveal else if (portalVisible) 1f else 0f,
-                hideLibraryActions = miniPlayerArtwork != null && presentingLibrary,
                 miniEnabled = miniEnabled,
                 miniPlayer = miniPlayer,
                 lightFraction = navigationLight,
@@ -776,7 +776,6 @@ private fun ImmersiveOverlayActionPill(
     glassBackdrop: GraphicsLayer?,
     miniReveal: Float,
     glassOpacity: Float,
-    hideLibraryActions: Boolean,
     miniEnabled: Boolean,
     miniPlayer: (@Composable (Modifier) -> Unit)?,
     lightFraction: Float,
@@ -802,11 +801,7 @@ private fun ImmersiveOverlayActionPill(
     val actionWidth = lerpDp(50.dp, miniActionSize, miniReveal)
     val lyricsVisibility = (1f - miniReveal * 2.5f).coerceIn(0f, 1f)
     val secondActionWidth = if (lyricsEnabled || onOpenQueue != null) 50.dp * lyricsVisibility else 0.dp
-    val libraryActionVisibility = when {
-        miniPlayer == null -> 1f
-        hideLibraryActions -> 0f
-        else -> miniReveal
-    }
+    val libraryActionVisibility = if (miniPlayer == null) 1f else 0f
     val libraryActionWidth = actionWidth * libraryActionVisibility
     val discoverVisibility = if (miniPlayer != null) 1f - miniReveal else 1f
     val leadingWidth = if (onOpenQueue == null || lyricsEnabled) actionWidth * discoverVisibility else 0.dp
