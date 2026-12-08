@@ -2870,12 +2870,13 @@ private fun NusaMusicApp(
                                             onScanMusic = onScanMusic,
                                             onRequestPermission = onRequestPermission,
                                             onChooseMusicFolder = onSelectMusicFolder,
-                                            artwork = { track, tileModifier, settled, _ ->
+                                            artwork = { track, tileModifier, idle, _ ->
                                                 ArtworkView(
                                                     song = track,
                                                     maxSizePx = 144,
-                                                    loadAllowed = settled,
-                                                    loadDelayMs = 64L,
+                                                    loadAllowed = idle,
+                                                    loadDiskWhileScrolling = settled,
+                                                    loadDelayMs = 48L,
                                                     grainOverlay = false,
                                                     modifier = tileModifier
                                                 )
@@ -5543,6 +5544,7 @@ private fun ArtworkView(
     fallbackMaxSizePx: Int? = null,
     loadDelayMs: Long = 0L,
     loadAllowed: Boolean = true,
+    loadDiskWhileScrolling: Boolean = false,
     grainOverlay: Boolean = true,
     retainWhileLoading: Boolean = false,
     onArtworkColor: ((Color?) -> Unit)? = null,
@@ -5581,8 +5583,8 @@ private fun ArtworkView(
             artworkColorCallback?.invoke(palette?.primary)
         }
     }
-    LaunchedEffect(song?.uri, maxSizePx, loadDelayMs, loadAllowed) {
-        if (!loadAllowed) return@LaunchedEffect
+    LaunchedEffect(song?.uri, maxSizePx, loadDelayMs, loadAllowed, loadDiskWhileScrolling) {
+        if (!loadAllowed && !loadDiskWhileScrolling) return@LaunchedEffect
         // Recycled Library rows may already have a full-resolution-enough
         // thumbnail in shared memory. Skip the delay, coroutine IO handoff,
         // and metadata retriever entirely for those tracks.
@@ -5596,6 +5598,15 @@ private fun ArtworkView(
         }
         if (cachedExactOrLarger != null) {
             bitmap = cachedExactOrLarger
+            return@LaunchedEffect
+        }
+        if (!loadAllowed) {
+            if (bitmap == null && song != null) {
+                ArtworkLoader.load(
+                    context, song.uri, maxSizePx, song.albumId.takeIf { it > 0L }?.toString(),
+                    allowEmbeddedDecode = false
+                )?.let { bitmap = it }
+            }
             return@LaunchedEffect
         }
         // Track rows that previously had no embedded image must not reopen
