@@ -7,15 +7,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 
-private val miniPlayerFrost = Brush.verticalGradient(
-    0f to Color.White,
-    0.55f to Color(0xFFF9FAFC),
-    1f to Color(0xFFECEFF3)
-)
-
-// A soft, opaque fill has the same appearance over either library theme.
-internal fun Modifier.frostedMiniPlayerSurface(): Modifier =
-    background(miniPlayerFrost, RoundedCornerShape(percent = 50))
+internal fun Modifier.solidMiniPlayerSurface(): Modifier =
+    background(Color.White, RoundedCornerShape(percent = 50))
 
 internal fun Modifier.navigationGlassSurface(lightFraction: Float): Modifier {
     val top = lerp(Color.White.copy(alpha = 0.17f), Color.White.copy(alpha = 0.35f), lightFraction)

@@ -36,6 +36,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
@@ -633,9 +634,11 @@ internal fun ImmersiveArtworkPlayer(
             }
 
             if (portalVisible || previewingLibrary) CompositionLocalProvider(LocalDensity provides overlayDensity) {
+            val revealLibraryBehindPlayer = presentingLibrary && miniPlayerArtwork != null
             ImmersiveArtistPortal(
                 open = overlayOpen,
-                progress = shownProgress,
+                // The real Library is already visible in the space exposed by the shrinking player.
+                progress = if (revealLibraryBehindPlayer) ({ 1f }) else shownProgress,
                 source = leadingButtonBounds ?: navigationPillBounds,
                 host = playerBounds,
                 topInsetPx = with(density) { topInset.toPx() },
@@ -675,15 +678,13 @@ internal fun ImmersiveArtworkPlayer(
                                     .coerceAtLeast(0f).toDp() + 12.dp
                             }.coerceAtLeast(24.dp)
                         } else 96.dp
-                        if (overlayOpen || portalMounted) {
-                            libraryContent(portalSettled, libraryBottomPadding)
-                        } else {
-                            Box(Modifier.fillMaxSize().background(immersiveColors(libraryLightMode).background))
-                        }
+                        libraryContent(overlayOpen && portalSettled, libraryBottomPadding)
                     }
                     else discoveryContent(portalSettled)
                 },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize().zIndex(
+                    if (revealLibraryBehindPlayer && (!overlayOpen || !portalSettled || dragActive)) -1f else 0f
+                )
             )
             }
         }
@@ -803,7 +804,7 @@ private fun ImmersiveOverlayActionPill(
     Box(Modifier.absoluteOffset { position }.size(fullWidth, height).clipToBounds()) {
         if (glassOpacity > 0f) {
             val surface = if (miniPlayer != null) {
-                Modifier.frostedMiniPlayerSurface()
+                Modifier.solidMiniPlayerSurface()
             } else {
                 Modifier.navigationGlassSurface(lightFraction)
             }

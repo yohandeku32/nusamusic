@@ -2880,6 +2880,7 @@ private fun NusaMusicApp(
                                             currentSong = currentSong,
                                             isPlaying = isPlaying,
                                             isVisible = libraryOverlayOpen && settled,
+                                            loadArtwork = true,
                                             bottomContentPadding = bottomContentPadding,
                                             lightMode = libraryLightMode,
                                             hasMusicAccess = hasMusicAccess,

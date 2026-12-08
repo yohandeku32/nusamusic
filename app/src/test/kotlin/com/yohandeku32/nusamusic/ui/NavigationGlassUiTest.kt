@@ -98,7 +98,10 @@ class NavigationGlassUiTest {
                         discoveryOpen = discovery.value,
                         discoveryContent = { Box(Modifier.fillMaxSize().background(Color.Black)) },
                         glassArtworkColor = background.value, liquidGlassEnabled = enabled.value,
-                        libraryContent = { _, _ -> Box(Modifier.fillMaxSize().background(if (light) Color.White else Color.Black)) },
+                        libraryContent = { _, _ ->
+                            Box(Modifier.fillMaxSize().background(if (light) Color.White else Color.Black)
+                                .testTag("library-during-swipe"))
+                        },
                         onShare = {}, onSettings = { settings++ },
                         artwork = { modifier, _, _ -> Box(modifier.background(background.value)) },
                         progress = {}, quality = {
@@ -279,6 +282,7 @@ class NavigationGlassUiTest {
         }
         compose.mainClock.advanceTimeBy(100)
         compose.waitForIdle()
+        compose.onNodeWithTag("library-during-swipe").assertIsDisplayed()
         val duringDrag = image()
         val edge = Color(duringDrag.getPixel(3, 300))
         val center = Color(duringDrag.getPixel(duringDrag.width / 2, 300))
@@ -302,10 +306,10 @@ class NavigationGlassUiTest {
         compose.runOnIdle { discovery.value = true }
         settle()
         val bounds = compose.onNodeWithContentDescription("Expand player").getUnclippedBoundsInRoot()
-        val bitmap = image("mini-player-frosted-white")
-        val frost = Color(bitmap.getPixel(((bounds.left.value + bounds.right.value) / 2).roundToInt(),
-            bounds.top.value.roundToInt() + 3))
-        assertTrue(frost.luminance() > 0.85f)
+        val bitmap = image("mini-player-solid-white")
+        val centerX = ((bounds.left.value + bounds.right.value) / 2).roundToInt()
+        assertEquals(Color.White.toArgb(), bitmap.getPixel(centerX, bounds.top.value.roundToInt() + 3))
+        assertEquals(Color.White.toArgb(), bitmap.getPixel(centerX, bounds.bottom.value.roundToInt() - 4))
         bitmap.recycle()
     }
 
