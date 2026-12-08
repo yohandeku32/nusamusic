@@ -2,6 +2,7 @@ package com.yohandeku32.nusamusic.ui
 
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
+import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
@@ -60,7 +61,8 @@ internal fun Modifier.navigationLiquidGlass(
     val glass = remember(backdrop, lens, position, lightAmount) {
         Modifier.drawWithCache {
             val resolution = 0.5f
-            val padding = 14.dp.roundToPx()
+            val padding = 24.dp.roundToPx()
+            val blurRadius = 6.dp.toPx() * resolution
             val sampleSize = IntSize(
                 ((size.width + 2 * padding) * resolution).roundToInt().coerceAtLeast(1),
                 ((size.height + 2 * padding) * resolution).roundToInt().coerceAtLeast(1)
@@ -71,7 +73,13 @@ internal fun Modifier.navigationLiquidGlass(
                     createNavigationRefractionEffect(
                         size.width * resolution, size.height * resolution, padding * resolution,
                         10.dp.toPx() * resolution, 9.dp.toPx() * resolution
-                    ).also { lens.renderEffect = it.asComposeRenderEffect() }
+                    ).let { refraction ->
+                        // Frost the sampled scene across the pill before bending it at the rim.
+                        val blur = RenderEffect.createBlurEffect(
+                            blurRadius, blurRadius, Shader.TileMode.CLAMP
+                        )
+                        RenderEffect.createChainEffect(refraction, blur)
+                    }.also { lens.renderEffect = it.asComposeRenderEffect() }
                 } catch (_: IllegalArgumentException) {
                     null
                 }
