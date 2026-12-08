@@ -23,13 +23,14 @@ import org.json.JSONArray
 import java.text.Normalizer
 import kotlin.math.abs
 import android.view.View
-import android.view.WindowInsets
-import android.view.WindowInsetsController
+import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -233,6 +234,12 @@ private fun nusaText(
     } else {
         english
     }
+}
+
+private fun Window.hidePlayerStatusBar() {
+    val controller = WindowCompat.getInsetsController(this, decorView)
+    controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    controller.hide(WindowInsetsCompat.Type.statusBars())
 }
 
 class MainActivity : FragmentActivity() {
@@ -514,6 +521,11 @@ class MainActivity : FragmentActivity() {
         window.decorView.post { dismissRestoredKeyboard() }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) window.hidePlayerStatusBar()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -793,7 +805,7 @@ class MainActivity : FragmentActivity() {
             }
         }
 
-        window.decorView.post { hideStatusBar() }
+        window.decorView.post { window.hidePlayerStatusBar() }
     }
 
     /**
@@ -1719,22 +1731,6 @@ class MainActivity : FragmentActivity() {
             ))
     }
 
-    private fun hideStatusBar() {
-        // Hide only the status bar. Keep Android's navigation bar visible.
-        window.statusBarColor = android.graphics.Color.TRANSPARENT
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val insetsController = window.decorView.windowInsetsController ?: return
-            insetsController.hide(WindowInsets.Type.statusBars())
-            insetsController.systemBarsBehavior =
-                WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        } else {
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility =
-                window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_FULLSCREEN
-        }
-    }
-
     override fun onDestroy() {
         nextArtistPortraitJob?.cancel()
         nextArtistPortraitJob = null
@@ -2062,6 +2058,9 @@ private fun NusaMusicApp(
     val artistKey = ArtistNameUtils.cacheKey(currentSong?.artist)
 
     val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(artistOverlayOpen, context) {
+        if (artistOverlayOpen) (context as? MainActivity)?.window?.hidePlayerStatusBar()
+    }
     // Restore verified Hi-Res badges as soon as the library becomes available,
     // before the user opens or flings through the song list. All disk IO stays
     // off the main thread; badge cache lookups inside rows are synchronous.
@@ -2210,10 +2209,7 @@ private fun NusaMusicApp(
             delay(180)
             val activity = context as? MainActivity
             if (activity != null) {
-                androidx.core.view.WindowInsetsControllerCompat(
-                    activity.window,
-                    activity.window.decorView
-                ).hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+                activity.window.hidePlayerStatusBar()
             }
         }
     }
