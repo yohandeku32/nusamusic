@@ -30,6 +30,9 @@ internal object ArtistLogoLoader {
     private const val Commons = "commons.wikimedia.org"
     private const val Upload = "upload.wikimedia.org"
     private const val MaxBytes = 1_500_000
+    private const val HindiaLogoUrl =
+        "https://images.squarespace-cdn.com/content/v1/674b29aedcab3e30b082980a/" +
+            "94ba74ae-a90f-43f4-a9fc-870cdd110153/logo%2Bhindia%2Bbaru%2Bitem.png?format=750w"
     private val entityId = Regex("Q[1-9][0-9]*")
     private val spaces = Regex("\\s+")
     private val logos = object : LruCache<String, ArtistLogo>(8 * 1024 * 1024) {
@@ -47,7 +50,7 @@ internal object ArtistLogoLoader {
             logos.get(key)?.let { return@withLock it }
             if (SystemClock.elapsedRealtime() < (retryAfter.get(key) ?: 0L)) return@withLock null
             try {
-                val logo = findLogo(name, key)
+                val logo = publishedLogo(key) ?: findLogo(name, key)
                 currentCoroutineContext().ensureActive()
                 if (logo != null) logos.put(key, logo)
                 else retryAfter.put(key, SystemClock.elapsedRealtime() + 6 * 60 * 60 * 1000L)
@@ -59,6 +62,16 @@ internal object ArtistLogoLoader {
                 retryAfter.put(key, SystemClock.elapsedRealtime() + 2 * 60 * 1000L)
                 null
             }
+        }
+    }
+
+    private suspend fun publishedLogo(key: String): ArtistLogo? {
+        if (key != "hindia") return null
+        // ZAM Consultant publishes Hindia's wordmark in its client gallery.
+        return try {
+            readLogo(HindiaLogoUrl, "https://www.zamconsultant.com/")
+        } catch (_: IOException) {
+            null
         }
     }
 
@@ -102,14 +115,18 @@ internal object ArtistLogoLoader {
             val source = info.optString("descriptionurl")
             val thumbnail = info.optString("thumburl").ifBlank { info.optString("url") }
             if (!isHttpsHost(source, Commons) || !isHttpsHost(thumbnail, Upload)) continue
-            val bytes = get(thumbnail)
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth !in 1..1100 || bounds.outHeight !in 1..1100) continue
-            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: continue
-            return ArtistLogo(bitmap, source, isDarkMonochrome(bitmap))
+            readLogo(thumbnail, source)?.let { return it }
         }
         return null
+    }
+
+    private suspend fun readLogo(imageUrl: String, sourceUrl: String): ArtistLogo? {
+        val bytes = get(imageUrl)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth !in 1..1100 || bounds.outHeight !in 1..1100) return null
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        return ArtistLogo(bitmap, sourceUrl, isDarkMonochrome(bitmap))
     }
 
     private fun nameKey(text: String) = Normalizer.normalize(text, Normalizer.Form.NFC)
