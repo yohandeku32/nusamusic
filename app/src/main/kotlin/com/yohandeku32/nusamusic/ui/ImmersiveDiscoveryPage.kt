@@ -52,7 +52,8 @@ internal fun ImmersiveDiscoveryPage(
     listState: LazyListState, isVisible: Boolean, isSettled: Boolean, onBack: () -> Unit,
     onArtist: (String) -> Unit, onAlbum: (DiscoveryAlbum) -> Unit,
     onPlay: (Song, List<Song>) -> Unit, onTogglePlay: () -> Unit,
-    onLibrary: () -> Unit, artwork: @Composable (Song, Modifier) -> Unit
+    onLibrary: () -> Unit, artwork: @Composable (Song, Modifier) -> Unit,
+    trackArtwork: @Composable (Song, Modifier) -> Unit
 ) {
     val context = LocalContext.current
     val countsPrefs = remember(context) { PlaybackHistory.preferences(context) }
@@ -83,7 +84,7 @@ internal fun ImmersiveDiscoveryPage(
                 onArtist, onAlbum, onPlay, onTogglePlay, onLibrary, artwork,
                 artistArtwork = { artist, modifier ->
                     DiscoveryArtistArtwork(artist, modifier, artwork, isVisible && isSettled)
-                })
+                }, trackArtwork = trackArtwork)
         }
     }
 }
@@ -96,7 +97,8 @@ internal fun DiscoveryFeed(
     onLibrary: () -> Unit, artwork: @Composable (Song, Modifier) -> Unit,
     artistArtwork: @Composable (DiscoveryArtist, Modifier) -> Unit = { artist, modifier ->
         DiscoveryArtistArtwork(artist, modifier, artwork)
-    }
+    },
+    trackArtwork: @Composable (Song, Modifier) -> Unit = artwork
 ) {
     LazyColumn(
         state = listState, modifier = Modifier.fillMaxSize().testTag("discovery-feed"),
@@ -179,7 +181,7 @@ internal fun DiscoveryFeed(
                     .clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button, onClick = play)
                     .padding(horizontal = 6.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    artwork(song, Modifier.size(48.dp).clip(RoundedCornerShape(4.dp))
+                    trackArtwork(song, Modifier.size(48.dp).clip(RoundedCornerShape(4.dp))
                         .background(Color(0xFF252525)))
                     Column(Modifier.weight(1f).padding(horizontal = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {

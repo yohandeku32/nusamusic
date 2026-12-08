@@ -358,8 +358,8 @@ internal fun ImmersiveArtworkPlayer(
         val backdropLayer = if (liquidGlassEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             rememberGraphicsLayer()
         } else null
-        val glassBackdrop = backdropLayer.takeIf { portalSettled && !dragActive }
-        Box(Modifier.fillMaxSize().captureNavigationBackdrop(glassBackdrop)) {
+        val glassBackdrop = backdropLayer.takeIf { overlayOpen && portalSettled && !dragActive }
+        Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().then(minimizeMotion)) {
                 artwork(
                     Modifier.matchParentSize(),
@@ -691,7 +691,8 @@ internal fun ImmersiveArtworkPlayer(
                     }
                     else discoveryContent(portalSettled)
                 },
-                modifier = Modifier.fillMaxSize()
+                // Once the overlay is opaque, only its pixels feed the lens.
+                modifier = Modifier.fillMaxSize().captureNavigationBackdrop(glassBackdrop)
             )
             }
         }

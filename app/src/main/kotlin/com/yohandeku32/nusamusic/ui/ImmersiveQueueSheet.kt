@@ -9,9 +9,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,12 +33,11 @@ private fun queueText(id: String, en: String) = if (Locale.getDefault().language
 internal fun ImmersiveQueuePanel(
     queue: PlaybackQueueSnapshot,
     onPlay: (PlaybackQueueTrack) -> Unit,
-    artwork: @Composable (PlaybackQueueTrack, Modifier, Boolean) -> Unit,
+    artwork: @Composable (PlaybackQueueTrack, Modifier) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = immersiveColors(false)
     val listState = rememberLazyListState()
-    val idle by remember(listState) { derivedStateOf { !listState.isScrollInProgress } }
     val rowShape = RoundedCornerShape(12.dp)
     LazyColumn(
         modifier = modifier,
@@ -65,7 +61,7 @@ internal fun ImmersiveQueuePanel(
                 QueueTrackRow(
                     current, palette.primaryText, palette.secondaryText,
                     modifier = Modifier.clip(rowShape).background(palette.activeRow)
-                ) { artwork(current, it, idle) }
+                ) { artwork(current, it) }
             }
         }
         item {
@@ -82,7 +78,7 @@ internal fun ImmersiveQueuePanel(
                 QueueTrackRow(
                     track, palette.primaryText, palette.secondaryText,
                     modifier = Modifier.clip(rowShape).clickable(role = Role.Button) { onPlay(track) }
-                ) { artwork(track, it, idle) }
+                ) { artwork(track, it) }
             }
         }
     }
