@@ -186,7 +186,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import com.yohandeku32.nusamusic.ui.TurntableLabels
 import com.yohandeku32.nusamusic.ui.ImmersiveMusicLibrary
-import com.yohandeku32.nusamusic.ui.ImmersiveQueueSheet
+import com.yohandeku32.nusamusic.ui.ImmersiveQueuePanel
 import com.yohandeku32.nusamusic.ui.ImmersiveCastButton
 import com.yohandeku32.nusamusic.ui.PlaybackQueueSnapshot
 import com.yohandeku32.nusamusic.ui.PlaybackQueueTrack
@@ -2038,7 +2038,6 @@ private fun NusaMusicApp(
 ) {
     var isFavorite by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
-    var showPlaybackQueue by remember { mutableStateOf(false) }
     var artistOverlayOpen by remember { mutableStateOf(false) }
     var discoveryArtistName by remember { mutableStateOf<String?>(null) }
     val discoveryListState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -2179,6 +2178,7 @@ private fun NusaMusicApp(
         mutableStateOf(uiPrefs.getBoolean("rounded_carousel_corners", true))
     }
     var lyricsRequested by remember(playerPresentationMode) { mutableStateOf(false) }
+    var showPlaybackQueue by remember(playerPresentationMode) { mutableStateOf(false) }
     var customTitleTypeface by remember {
         mutableStateOf<Typeface?>(null)
     }
@@ -2356,6 +2356,7 @@ private fun NusaMusicApp(
     fun openImmersiveLibrary() {
         artistOverlayOpen = false
         lyricsRequested = false
+        showPlaybackQueue = false
         libraryOverlayOpen = true
     }
     var alphabetVisible by remember { mutableStateOf(false) }
@@ -2449,15 +2450,6 @@ private fun NusaMusicApp(
                     Text(nusaText("Batal", "Cancel"))
                 }
             }
-        )
-    }
-
-    if (showPlaybackQueue) {
-        val queue = remember(queueRevision.value) { readQueue() }
-        ImmersiveQueueSheet(
-            queue = queue,
-            onDismiss = { showPlaybackQueue = false },
-            onPlay = onPlayQueueTrack
         )
     }
 
@@ -2642,21 +2634,22 @@ private fun NusaMusicApp(
         PlayerPresentationMode.IMMERSIVE_ARTWORK -> Color.Black
         else -> VinylPaper
     }
-    // Lyrics is an in-page focus mode, no modal dialog or slide-up sheet.
-    // Back closes the focus mode first and keeps the Now Playing page intact.
     androidx.activity.compose.BackHandler(
-        enabled = lyricsRequested && pagerState.settledPage == playerPage && !showSettings
-    ) { lyricsRequested = false }
+        enabled = (lyricsRequested || showPlaybackQueue) &&
+            pagerState.settledPage == playerPage && !showSettings
+    ) {
+        lyricsRequested = false
+        showPlaybackQueue = false
+    }
     // The Library is now an in-player overlay rather than a pager destination.
     // Physical Android Back must dismiss it even when its search isn't active.
     androidx.activity.compose.BackHandler(
         enabled = libraryOverlayOpen && !showSettings
     ) { libraryOverlayOpen = false }
     LaunchedEffect(pagerState.settledPage) {
-        if (pagerState.settledPage != playerPage) lyricsRequested = false
-    }
-    LaunchedEffect(pagerState.settledPage) {
         if (pagerState.settledPage != playerPage) {
+            lyricsRequested = false
+            showPlaybackQueue = false
             artistOverlayOpen = false
             libraryOverlayOpen = false
         }
@@ -2754,7 +2747,34 @@ private fun NusaMusicApp(
                                     repeatMode = repeatMode,
                                     lyricsOpen = lyricsRequested,
                                     lyricsEnabled = LYRICS_ENABLED,
-                                    onOpenQueue = { showPlaybackQueue = true },
+                                    queueOpen = showPlaybackQueue,
+                                    onOpenQueue = {
+                                        lyricsRequested = false
+                                        showPlaybackQueue = !showPlaybackQueue
+                                    },
+                                    queue = { queueModifier ->
+                                        val queueSnapshot = remember(queueRevision.value) { readQueue() }
+                                        val artworkSongs = remember(songs) { songs.associateBy(Song::id) }
+                                        ImmersiveQueuePanel(
+                                            queue = queueSnapshot,
+                                            onPlay = onPlayQueueTrack,
+                                            modifier = queueModifier,
+                                            artwork = { track, tile, idle ->
+                                                val song = track.mediaId.toLongOrNull()?.let { id ->
+                                                    artworkSongs[id] ?: currentSong?.takeIf { it.id == id }
+                                                }
+                                                ArtworkView(
+                                                    song = song,
+                                                    maxSizePx = 144,
+                                                    modifier = tile,
+                                                    loadAllowed = idle,
+                                                    loadDiskWhileScrolling = true,
+                                                    loadDelayMs = 48L,
+                                                    grainOverlay = false
+                                                )
+                                            }
+                                        )
+                                    },
                                     castButton = { buttonModifier, color ->
                                         ImmersiveCastButton(color, buttonModifier)
                                     },
@@ -2765,11 +2785,13 @@ private fun NusaMusicApp(
                                     onLyrics = {
                                         artistOverlayOpen = false
                                         libraryOverlayOpen = false
+                                        showPlaybackQueue = false
                                         lyricsRequested = !lyricsRequested
                                     },
                                     onDiscovery = {
                                         if (!artistOverlayOpen || libraryOverlayOpen) {
                                             lyricsRequested = false
+                                            showPlaybackQueue = false
                                             discoveryArtistName = null
                                             libraryOverlayOpen = false
                                             artistOverlayOpen = true
@@ -2895,12 +2917,12 @@ private fun NusaMusicApp(
                                     artwork = { artworkModifier, heroHeight, heroWidth ->
                                         ImmersiveArtwork(
                                             currentSong, animatedArtworkEnabled, heroHeight, heroWidth,
-                                            artworkModifier, lyricsMode = lyricsRequested,
+                                            artworkModifier, lyricsMode = lyricsRequested || showPlaybackQueue,
                                             sourceOrder = artworkSourceOrder,
                                             dynamicGlowEnabled = dynamicGlowEnabled,
                                             playerPageVisible = pagerState.settledPage == playerPage &&
                                                 !artistOverlayOpen && !libraryOverlayOpen &&
-                                                !showPlaybackQueue && !immersiveVideoSuspended,
+                                                !immersiveVideoSuspended,
                                             pageReveal = {
                                                 // Renderer reads the changing pager
                                                 // offset only inside graphicsLayer.

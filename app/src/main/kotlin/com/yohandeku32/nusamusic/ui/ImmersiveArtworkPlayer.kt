@@ -125,7 +125,9 @@ internal fun ImmersiveArtworkPlayer(
     volumeSliderActive: Boolean = true,
     miniPlayerArtwork: (@Composable (Modifier) -> Unit)? = null,
     onOpenQueue: (() -> Unit)? = null,
-    castButton: (@Composable (Modifier, Color) -> Unit)? = null
+    castButton: (@Composable (Modifier, Color) -> Unit)? = null,
+    queueOpen: Boolean = false,
+    queue: @Composable (Modifier) -> Unit = {}
 ) {
     var playerBounds by remember { mutableStateOf<Rect?>(null) }
     var navigationPillBounds by remember { mutableStateOf<Rect?>(null) }
@@ -143,6 +145,7 @@ internal fun ImmersiveArtworkPlayer(
     var portalMounted by remember { mutableStateOf(false) }
     var lastOverlayIsLibrary by remember { mutableStateOf(false) }
     val overlayOpen = discoveryOpen || libraryOpen
+    val detailsOpen = lyricsOpen || queueOpen
     // Make the first overlay frame part of the tap recomposition, instead
     // of waiting for LaunchedEffect to mount the portal a frame later.
     val portalVisible = overlayOpen || portalMounted
@@ -191,7 +194,7 @@ internal fun ImmersiveArtworkPlayer(
         }
     }
     val openMinimizedLibrary by rememberUpdatedState(onLibrary)
-    val minimizeGesture = if (miniPlayerArtwork != null && !portalVisible && !lyricsOpen) {
+    val minimizeGesture = if (miniPlayerArtwork != null && !portalVisible && !detailsOpen) {
         Modifier.pointerInput(Unit) {
             val threshold = 64.dp.toPx()
             awaitEachGesture {
@@ -298,14 +301,17 @@ internal fun ImmersiveArtworkPlayer(
         val topInset = with(density) { contentInsets.getTop(density).toDp() }
         val bottomInset = with(density) { contentInsets.getBottom(density).toDp() }
         // Keep the entire player stack measured exactly once per song/font.
-        // Switching Lyrics changes only compositor-layer opacity/translation:
-        // no header height collapse, transport jump, hero relayout or feedback
-        // from onSizeChanged during the entrance animation.
+        // Opening lyrics or the queue changes only compositor-layer opacity and translation.
         val targetHeaderTop = topInset + if (compact) 16.dp else 20.dp
-        val lyricsTransition by animateFloatAsState(
+        val detailsTransition by animateFloatAsState(
+            targetValue = if (detailsOpen) 1f else 0f,
+            animationSpec = tween(250, easing = FastOutSlowInEasing),
+            label = "immersiveDetailsCrossfade"
+        )
+        val composerVisibility by animateFloatAsState(
             targetValue = if (lyricsOpen) 1f else 0f,
             animationSpec = tween(250, easing = FastOutSlowInEasing),
-            label = "immersiveLyricsCrossfade"
+            label = "immersiveComposerCrossfade"
         )
         // Defer expensive lazy lyric measurement until after the artwork
         // fade has largely settled, rather than stacking GPU composition,
@@ -361,7 +367,7 @@ internal fun ImmersiveArtworkPlayer(
                 )
                 // The artwork owns both horizontal gestures. The seek bar and
                 // playback controls are layered above this touch surface.
-                if (!portalVisible && !lyricsOpen) {
+                if (!portalVisible && !detailsOpen) {
                     val openLibrary by androidx.compose.runtime.rememberUpdatedState(onLibrary)
                     val openArtist by androidx.compose.runtime.rememberUpdatedState(onSwipeRight)
                     Box(Modifier.matchParentSize().pointerInput(Unit) {
@@ -402,8 +408,8 @@ internal fun ImmersiveArtworkPlayer(
                     Modifier.align(Alignment.TopStart)
                         .padding(start = horizontal, end = horizontal, top = targetHeaderTop)
                         .graphicsLayer {
-                            alpha = lyricsTransition * (1f - shownProgress())
-                            translationY = (1f - lyricsTransition) * 8.dp.toPx()
+                            alpha = composerVisibility * (1f - shownProgress())
+                            translationY = (1f - composerVisibility) * 8.dp.toPx()
                         }
                 ) {
                     Text(
@@ -423,28 +429,29 @@ internal fun ImmersiveArtworkPlayer(
                     )
                 }
 
-                // Render lyrics above the artwork-derived ambient but BELOW the
-                // foreground controls. A delayed, gentle fade lets the album metadata
-                // start its smooth trip upward before lines come into focus.
-                if (lyricsEnabled && lyricsViewportHeight > 0.dp) {
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = showLyricsContent && lyricsViewportHeight > 0.dp,
-                        modifier = Modifier.align(if (wide) Alignment.TopStart else Alignment.TopCenter)
+                // Both panels use the same space between the top inset and playback controls.
+                if (lyricsViewportHeight > 0.dp) {
+                    Box(
+                        Modifier.align(if (wide) Alignment.TopStart else Alignment.TopCenter)
                             .fillMaxWidth(if (wide) (1f - controlsFraction).coerceIn(0.42f, 0.75f) else 1f)
-                            // Slightly more breathing room than the previous
-                            // revision: 20dp outer + 16dp safe glyph inset = 36dp.
-                            // The glyph padding itself remains untouched for glow.
-                            .padding(start = 20.dp, end = 16.dp)
-                            .padding(top = lyricsViewportTop)
-                            .height(lyricsViewportHeight),
-                        // Only composite the existing lyric canvas: do not animate
-                        // its bounds or seek target while the viewport is created.
-                        enter = fadeIn(animationSpec = tween(240)),
-                        exit = fadeOut(animationSpec = tween(160))
+                            .padding(start = 20.dp, end = 16.dp, top = lyricsViewportTop)
+                            .height(lyricsViewportHeight)
                     ) {
-                        Box(Modifier.fillMaxSize()) {
-                            // Reuse the existing synced lyrics, timing and follow-scroll.
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = lyricsEnabled && showLyricsContent && !queueOpen,
+                            modifier = Modifier.matchParentSize(),
+                            enter = fadeIn(animationSpec = tween(240)),
+                            exit = fadeOut(animationSpec = tween(160))
+                        ) {
                             lyrics(Modifier.fillMaxSize())
+                        }
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = queueOpen,
+                            modifier = Modifier.matchParentSize(),
+                            enter = fadeIn(animationSpec = tween(240)),
+                            exit = fadeOut(animationSpec = tween(160))
+                        ) {
+                            queue(Modifier.fillMaxSize())
                         }
                     }
                 }
@@ -478,8 +485,8 @@ internal fun ImmersiveArtworkPlayer(
                         Column(
                             Modifier.fillMaxWidth()
                                 .graphicsLayer {
-                                    alpha = (1f - lyricsTransition) * (1f - shownProgress())
-                                    translationY = -8.dp.toPx() * lyricsTransition
+                                    alpha = (1f - detailsTransition) * (1f - shownProgress())
+                                    translationY = -8.dp.toPx() * detailsTransition
                                 }
                         ) {
                         // Stable typography and measured height in both modes.
@@ -499,7 +506,7 @@ internal fun ImmersiveArtworkPlayer(
                             ) {
                                 if (miniLyrics != null && hasSong) {
                                     Box(Modifier.fillMaxWidth().height(with(density) { 23.sp.toDp() + 16.dp })) {
-                                        if (!lyricsOpen && !overlayOpen) miniLyrics(lightMode)
+                                        if (!detailsOpen && !overlayOpen) miniLyrics(lightMode)
                                     }
                                 }
                                 Text(
@@ -545,7 +552,7 @@ internal fun ImmersiveArtworkPlayer(
                                 Spacer(Modifier.width(12.dp))
                                 ImmersiveAction(lightMode, 
                                     if (isFavorite) NusaPlayerIcons.HeartFilled else NusaPlayerIcons.Heart,
-                                    immersiveText("Favorit", "Favorite"), onFavorite, hasSong && !lyricsOpen,
+                                    immersiveText("Favorit", "Favorite"), onFavorite, hasSong && !detailsOpen,
                                     active = isFavorite, iconSize = 25.dp
                                 )
                             }
@@ -739,6 +746,7 @@ internal fun ImmersiveArtworkPlayer(
                 ink = navigationInk,
                 lyricsEnabled = lyricsEnabled,
                 lyricsOpen = lyricsOpen,
+                queueOpen = queueOpen,
                 libraryOpen = libraryOpen,
                 discoveryOpen = discoveryOpen,
                 liquidGlassEnabled = liquidGlassEnabled,
@@ -775,6 +783,7 @@ private fun ImmersiveOverlayActionPill(
     ink: Color,
     lyricsEnabled: Boolean,
     lyricsOpen: Boolean,
+    queueOpen: Boolean,
     libraryOpen: Boolean,
     discoveryOpen: Boolean,
     liquidGlassEnabled: Boolean,
@@ -875,8 +884,9 @@ private fun ImmersiveOverlayActionPill(
                     if (onOpenQueue != null) {
                         ImmersiveAction(
                             lightMode, Lucide.ListMusic,
-                            immersiveText("Antrean lagu", "Playback queue"),
-                            onOpenQueue, enabled = miniReveal == 0f, iconSize = 23.dp,
+                            if (queueOpen) immersiveText("Tutup antrean lagu", "Close playback queue")
+                            else immersiveText("Antrean lagu", "Playback queue"),
+                            onOpenQueue, enabled = miniReveal == 0f, active = queueOpen, iconSize = 23.dp,
                             iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
                         )
                     } else {
