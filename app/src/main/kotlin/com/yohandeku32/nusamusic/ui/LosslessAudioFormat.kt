@@ -33,10 +33,10 @@ internal fun LosslessAudioFormat(
             text = label,
             modifier = modifier
                 .border(1.dp, contentColor.copy(alpha = 0.42f), RoundedCornerShape(5.dp))
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 6.dp, vertical = 2.dp),
             color = contentColor.copy(alpha = 0.88f),
-            fontSize = 12.sp,
-            lineHeight = 15.sp,
+            fontSize = 10.sp,
+            lineHeight = 12.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
