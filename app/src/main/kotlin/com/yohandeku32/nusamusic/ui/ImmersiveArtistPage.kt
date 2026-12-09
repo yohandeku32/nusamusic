@@ -597,8 +597,8 @@ private fun ArtistOverviewHero(
         }
         Column(
             Modifier.fillMaxWidth()
-                .padding(top = portraitHeight * 0.80f)
-                .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+                .padding(top = portraitHeight * 0.80f - (if (logo != null) 10.dp else 0.dp))
+                .padding(horizontal = if (logo != null) 20.dp else 24.dp).padding(bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (logo != null) {
@@ -606,7 +606,7 @@ private fun ArtistOverviewHero(
                 Image(
                     bitmap = wordmark,
                     contentDescription = displayName,
-                    modifier = Modifier.widthIn(max = 340.dp).fillMaxWidth().height(72.dp),
+                    modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().height(80.dp),
                     colorFilter = ColorFilter.tint(artistInk),
                     contentScale = ContentScale.Fit
                 )
