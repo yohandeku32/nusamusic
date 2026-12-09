@@ -2923,10 +2923,13 @@ private fun NusaMusicApp(
                                     showVolumeSlider = immersiveVolumeSliderEnabled,
                                     volumeSliderActive = !showSettings && pagerState.settledPage == playerPage,
                                     glassArtworkColor = playerGlassArtworkColor,
+                                    miniPlayerProgress = if (currentSong != null && durationMs > 0L) ({
+                                        positionMsState.value.coerceIn(0L, durationMs).toFloat() / durationMs
+                                    }) else null,
                                     miniPlayerArtwork = { coverModifier ->
                                         val song = currentSong
                                         if (song != null) {
-                                            ArtworkView(song, maxSizePx = 128, modifier = coverModifier, grainOverlay = false)
+                                            ArtworkView(song, maxSizePx = 160, modifier = coverModifier, grainOverlay = false)
                                         }
                                     },
                                     onLibraryClose = { libraryOverlayOpen = false },

@@ -120,6 +120,7 @@ internal fun ImmersiveArtworkPlayer(
     showVolumeSlider: Boolean = false,
     volumeSliderActive: Boolean = true,
     miniPlayerArtwork: (@Composable (Modifier) -> Unit)? = null,
+    miniPlayerProgress: (() -> Float)? = null,
     onOpenQueue: (() -> Unit)? = null,
     castButton: (@Composable (Modifier, Color) -> Unit)? = null,
     queueOpen: Boolean = false,
@@ -737,6 +738,7 @@ internal fun ImmersiveArtworkPlayer(
                 glassOpacity = if (miniPlayerArtwork != null) reveal else if (portalVisible) 1f else 0f,
                 miniEnabled = miniEnabled,
                 miniPlayer = miniPlayer,
+                miniPlayerProgress = miniPlayerProgress,
                 lightFraction = navigationLight,
                 ink = navigationInk,
                 lyricsEnabled = lyricsEnabled,
@@ -793,6 +795,7 @@ private fun ImmersiveOverlayActionPill(
     glassOpacity: Float,
     miniEnabled: Boolean,
     miniPlayer: (@Composable (Modifier) -> Unit)?,
+    miniPlayerProgress: (() -> Float)?,
     lightFraction: Float,
     ink: Color,
     lyricsEnabled: Boolean,
@@ -827,7 +830,10 @@ private fun ImmersiveOverlayActionPill(
     Box(Modifier.absoluteOffset { position }.size(fullWidth, height).clipToBounds()) {
         if (glassOpacity > 0f) {
             val surface = if (miniPlayer != null) {
-                Modifier.solidMiniPlayerSurface()
+                Modifier.solidMiniPlayerSurface(
+                    playbackProgress = miniPlayerProgress,
+                    progressAlpha = ((miniReveal - 0.7f) / 0.3f).coerceIn(0f, 1f)
+                )
             } else {
                 Modifier.navigationGlassSurface(lightFraction)
             }
