@@ -2161,16 +2161,21 @@ private fun NusaMusicApp(
         )
     }
     val creditSong = currentSong.takeIf { playerPresentationMode == PlayerPresentationMode.IMMERSIVE_ARTWORK }
-    var songwriterNames by remember(creditSong) {
-        mutableStateOf(creditSong?.let(AppleSongwriterLoader::cached).orEmpty())
+    var catalogCredits by remember(creditSong) {
+        mutableStateOf(creditSong?.let(AppleSongwriterLoader::cached))
     }
     LaunchedEffect(creditSong) {
         val song = creditSong ?: return@LaunchedEffect
-        if (songwriterNames.isEmpty()) {
+        if (catalogCredits == null) {
             delay(250L)
-            songwriterNames = AppleSongwriterLoader.load(song)
+            catalogCredits = AppleSongwriterLoader.load(song)
         }
     }
+    val localCredits = creditSong?.let { lyricsState.forSong(it).data?.stored?.credits }
+    val songwriterNames = localCredits?.songwriters.orEmpty()
+        .ifEmpty { catalogCredits?.songwriters.orEmpty() }
+        .ifEmpty { (localCredits?.composers.orEmpty() + localCredits?.lyricists.orEmpty()).distinct() }
+    val publisherNames = localCredits?.publishers.orEmpty().ifEmpty { catalogCredits?.publishers.orEmpty() }
     // Cover the brief startup window before Media3 restores its queue.
     // The queue lookahead also includes this Artist; the loader shares cache
     // and de-duplicates requests when both paths are active.
@@ -2777,6 +2782,7 @@ private fun NusaMusicApp(
                                     }) else null,
                                     title = currentSong?.title ?: nusaText("Pilih lagu", "Choose a song"),
                                     composerNames = songwriterNames.joinToString(", "),
+                                    publisherNames = publisherNames.joinToString(", "),
                                     artist = currentSong?.artist ?: nusaText("Perpustakaan musik lokal Anda", "Your local music library"),
                                     titleFontFamily = if (uiPrefs.contains("title_font_family")) titleFontFamily else FontFamily.SansSerif,
                                     titleFontSize = titleFontSize,

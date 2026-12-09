@@ -36,7 +36,7 @@ data class SongLyrics(
  */
 class LyricsRepository(context: Context) {
     private val resolver = context.applicationContext.contentResolver
-    private val embedded = LyricsDiskStore(File(context.applicationContext.cacheDir, "lyrics/embedded-v2"), maxEntries = 120)
+    private val embedded = LyricsDiskStore(File(context.applicationContext.cacheDir, "lyrics/embedded-v3"), maxEntries = 120)
     private val online = LyricsDiskStore(File(context.applicationContext.cacheDir, "lyrics/online-lrcred-v2"), maxEntries = 120)
     private val service = OnlineLyricsService()
     private val savedRequests = LyricsPendingSaveQueue(context.applicationContext)

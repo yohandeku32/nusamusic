@@ -125,7 +125,7 @@ internal fun SyncedLyricsView(
             val directionGuard = LyricsFollowDirectionGuard()
             val interactionGeneration = interaction.generation
             if (!visible || !interaction.canFollow) return@LaunchedEffect
-            snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it == display.rows.size + if (credits.isEmpty) 0 else 1 }
+            snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it == display.rows.size + if (credits.hasAuthorCredits) 1 else 0 }
             fun center(target: Int) = with(listState.layoutInfo) {
                 if (topAligned) viewportStartOffset + 24f * density +
                     (mainHeights[target]?.toFloat() ?: 0f) / 2f
@@ -282,7 +282,7 @@ internal fun SyncedLyricsView(
             contentPadding = PaddingValues(
                 top = if (topAligned) 24.dp else maxHeight / 2,
                 bottom = if (topAligned) (maxHeight - 24.dp).coerceAtLeast(24.dp)
-                    else if (credits.isEmpty) maxHeight / 2 else 24.dp
+                    else if (credits.hasAuthorCredits) 24.dp else maxHeight / 2
             )
         ) {
             itemsIndexed(display.rows, key = { _, row -> row.sourceIndex }, contentType = { _, _ -> "lyric-group" }) { index, row ->
@@ -356,7 +356,7 @@ internal fun SyncedLyricsView(
                     }
                 }
             }
-            if (!credits.isEmpty) item(key = "credits", contentType = "credits") {
+            if (credits.hasAuthorCredits) item(key = "credits", contentType = "credits") {
                 LyricsCredits(credits, Modifier.padding(horizontal = 16.dp))
             }
         }

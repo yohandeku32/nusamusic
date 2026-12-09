@@ -48,6 +48,7 @@ class LyricsCreditsUiTest {
                     Box(Modifier.requiredSize(width.dp, 800.dp).background(Color(0xFF141820))) {
                         ImmersiveArtworkPlayer(title = "Credit preview", artist = "Test song",
                             composerNames = authors.songwriters.ifEmpty { authors.composers }.joinToString(", "),
+                            publisherNames = credits.publishers.joinToString(", "),
                             titleFontFamily = FontFamily.SansSerif, titleFontSize = 34f, hasSong = true,
                             isPlaying = false, isFavorite = false, shuffleEnabled = false, repeatMode = 0,
                             lyricsOpen = true, lyricsEnabled = true, onPlayPause = {}, onPrevious = {}, onNext = {},
@@ -100,14 +101,18 @@ class LyricsCreditsUiTest {
         compose.onNodeWithText("Credits unavailable").assertIsDisplayed()
         compose.onNodeWithText("SONGWRITERS").assertIsDisplayed()
         compose.onNodeWithText("Written by").assertDoesNotExist()
+        compose.onNodeWithText("MUSIC PUBLISHER").assertDoesNotExist()
     }
 
     @Test fun fallbackHeaderStaysInsideANarrowLargeTextViewport() {
-        show(EmbeddedLyricsSelector.select(listOf(xml), 10_000), width = 320, fontScale = 1.8f)
+        val credits = SongCredits(publishers = listOf("Test Music Publisher"))
+        show(EmbeddedLyricsSelector.select(listOf(xml), 10_000, credits), width = 320, fontScale = 1.8f)
         val header = compose.onAllNodesWithText("Writer 世界, Second Writer")[0]
         header.assertIsDisplayed()
         val bounds = header.getUnclippedBoundsInRoot()
         assertTrue(bounds.left >= 0.dp && bounds.right <= 320.dp)
+        val publisher = compose.onNodeWithText("Test Music Publisher").assertIsDisplayed()
+        assertTrue(publisher.getUnclippedBoundsInRoot().top > bounds.bottom)
         preview("ttml-songwriter-narrow-large-text")
     }
 

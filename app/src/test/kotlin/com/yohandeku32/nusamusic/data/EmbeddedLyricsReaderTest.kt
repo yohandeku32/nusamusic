@@ -35,6 +35,16 @@ class EmbeddedLyricsReaderTest {
         return header + laces.toByteArray() + packet
     }
 
+    @Test fun readsPublisherFromId3WithoutTakingTheRecordLabel() {
+        val publisher = frame("TPUB", byteArrayOf(3) + text("Music Publisher"), 4)
+        val label = frame("TXXX", byteArrayOf(3) + zero("LABEL") + text("Record Label"), 4)
+        val data = tag(publisher, label, version = 4)
+        val metadata = EmbeddedLyricsReader(data.size.toLong()) { offset, count ->
+            data.copyOfRange(offset.toInt(), minOf(data.size, offset.toInt() + count))
+        }.readMetadata()
+        assertEquals(listOf("Music Publisher"), metadata.credits.publishers)
+    }
+
     @Test fun readsPlainUsltAndDoesNotSynchroniseIt() {
         val result = select(tag(uslt("Hello\nworld")))
         assertEquals("Hello\nworld", result.stored.content)

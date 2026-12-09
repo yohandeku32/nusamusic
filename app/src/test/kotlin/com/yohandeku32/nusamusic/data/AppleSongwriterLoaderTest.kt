@@ -17,7 +17,7 @@ class AppleSongwriterLoaderTest {
         assertEquals(listOf("5", "4"), matchedAppleSongIds(search, song))
     }
 
-    @Test fun extractsOnlyWritersAndComposersFromTheMatchingAppleSong() {
+    @Test fun extractsWritersAndPublishersFromTheMatchingAppleSong() {
         val html = """<script id="serialized-server-data" type="application/json">
             {"data":[{"data":{"sections":[
                 {"itemKind":"songDetailHeader","items":[{"contentDescriptor":{"identifiers":{"storeAdamID":"123"}}}]},
@@ -26,11 +26,15 @@ class AppleSongwriterLoaderTest {
                     {"name":"First writer","roleNames":["Songwriter"]},
                     {"name":"First writer","roleNames":["Composer"]},
                     {"name":"Second writer","roleNames":["Composer"]},
-                    {"name":"Album producer","roleNames":["Producer"]}
+                    {"name":"Album producer","roleNames":["Producer"]},
+                    {"name":"Record company","roleNames":["Record Label"]},
+                    {"name":"Music company","roleNames":["Music Publisher"]}
                 ]}
             ]}}]}
         </script>"""
-        assertEquals(listOf("First writer", "Second writer"), appleSongwritersFromPage(html, "123"))
-        assertEquals(emptyList<String>(), appleSongwritersFromPage(html, "456"))
+        val credits = appleSongCreditsFromPage(html, "123")
+        assertEquals(listOf("First writer", "Second writer"), credits.songwriters)
+        assertEquals(listOf("Music company"), credits.publishers)
+        assertEquals(SongCredits(), appleSongCreditsFromPage(html, "456"))
     }
 }
