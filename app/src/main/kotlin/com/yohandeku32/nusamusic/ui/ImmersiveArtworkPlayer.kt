@@ -817,7 +817,7 @@ private fun ImmersiveOverlayActionPill(
                     .padding(horizontal = 3.dp)
                     .height(48.dp)
                     .graphicsLayer { alpha = lyricsVisibility }
-                    .immersiveGlassPill(radius = 7.dp)
+                    .immersiveGlassPill()
             )
         }
         Row(
