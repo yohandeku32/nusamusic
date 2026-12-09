@@ -609,7 +609,7 @@ internal fun ImmersiveArtworkPlayer(
                                 Box(
                                     Modifier.align(Alignment.Start)
                                         .padding(top = 4.dp)
-                                        .height(25.dp),
+                                        .height(with(density) { (15.sp.toDp() + 8.dp).coerceAtLeast(25.dp) }),
                                     contentAlignment = Alignment.CenterStart
                                 ) {
                                     quality()

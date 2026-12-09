@@ -3989,7 +3989,7 @@ private fun AudioQualityPill(
                 LosslessAudioFormat(
                     info = info,
                     contentColor = ink,
-                    showStreamDetails = immersive,
+                    badgeOnly = immersive,
                     modifier = Modifier
                         .sizeIn(minHeight = if (vinyl) 44.dp else 0.dp)
                         .clickable(enabled = metadataMatchesSong && info != null) {
