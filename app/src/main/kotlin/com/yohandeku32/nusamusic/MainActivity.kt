@@ -281,8 +281,7 @@ class MainActivity : FragmentActivity() {
     private val playbackPositionState = mutableLongStateOf(0L)
     private var positionMs by playbackPositionState
     private var durationMs by mutableLongStateOf(0L)
-    private var playerPageVisible = true
-    private var lyricsPageVisible = false
+    private var playbackProgressVisible = true
     private var permissionGranted by mutableStateOf(false)
     private var shuffleEnabled by mutableStateOf(false)
     private var repeatMode by mutableIntStateOf(Player.REPEAT_MODE_OFF)
@@ -633,6 +632,15 @@ class MainActivity : FragmentActivity() {
                 override fun onEvents(player: Player, events: Player.Events) {
                     if (events.containsAny(
                             Player.EVENT_TIMELINE_CHANGED,
+                            Player.EVENT_PLAYBACK_STATE_CHANGED,
+                            Player.EVENT_MEDIA_ITEM_TRANSITION
+                        )
+                    ) {
+                        // The new item's duration may only arrive after Media3 prepares it.
+                        durationMs = player.duration.coerceAtLeast(0L)
+                    }
+                    if (events.containsAny(
+                            Player.EVENT_TIMELINE_CHANGED,
                             Player.EVENT_MEDIA_ITEM_TRANSITION,
                             Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
                             Player.EVENT_REPEAT_MODE_CHANGED
@@ -696,7 +704,7 @@ class MainActivity : FragmentActivity() {
             while (isActive) {
                 val playbackUiActive = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
                 controller?.let { c ->
-                    if (playbackUiActive && (playerPageVisible || lyricsPageVisible)) {
+                    if (playbackUiActive && playbackProgressVisible) {
                         positionMs = c.currentPosition.coerceAtLeast(0L)
                         durationMs = c.duration.coerceAtLeast(0L)
                     }
@@ -714,8 +722,7 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 delay(when {
-                    isPlaying && playbackUiActive && lyricsPageVisible -> 250L
-                    isPlaying && playbackUiActive && playerPageVisible -> 250L
+                    isPlaying && playbackUiActive && playbackProgressVisible -> 250L
                     else -> 1_000L
                 })
             }
@@ -810,7 +817,7 @@ class MainActivity : FragmentActivity() {
                     libraryCacheLoaded = libraryCacheLoaded,
                     libraryScanFailed = libraryScanFailed,
                     selectedMusicFolders = selectedMusicFolders,
-                    onPlaybackPageVisibilityChanged = ::setPlaybackPageVisible,
+                    onPlaybackProgressVisibilityChanged = ::setPlaybackProgressVisible,
                     onScanMusic = ::scanMusic,
                     onSelectMusicFolder = ::openMusicFolderPicker,
                     onRemoveMusicFolder = ::removeMusicFolder,
@@ -912,10 +919,9 @@ class MainActivity : FragmentActivity() {
         }.getOrNull()
     }
 
-    private fun setPlaybackPageVisible(playerVisible: Boolean, lyricsVisible: Boolean) {
-        playerPageVisible = playerVisible
-        lyricsPageVisible = lyricsVisible
-        if (!playerVisible && !lyricsVisible) return
+    private fun setPlaybackProgressVisible(visible: Boolean) {
+        playbackProgressVisible = visible
+        if (!visible) return
 
         controller?.let { c ->
             positionMs = c.currentPosition.coerceAtLeast(0L)
@@ -2045,7 +2051,7 @@ private fun NusaMusicApp(
     libraryCacheLoaded: Boolean,
     libraryScanFailed: Boolean,
     selectedMusicFolders: List<String>,
-    onPlaybackPageVisibilityChanged: (Boolean, Boolean) -> Unit,
+    onPlaybackProgressVisibilityChanged: (Boolean) -> Unit,
     onScanMusic: () -> Unit,
     onSelectMusicFolder: () -> Unit,
     onRemoveMusicFolder: (String) -> Unit,
@@ -2452,9 +2458,13 @@ private fun NusaMusicApp(
 
     val playerVisible = pagerState.settledPage == playerPage &&
         !libraryOverlayOpen && !artistOverlayOpen
-    LaunchedEffect(pagerState.settledPage, playerVisible, lyricsRequested, artistPageEnabled) {
+    val miniPlayerVisible = pagerState.settledPage == playerPage &&
+        playerPresentationMode == PlayerPresentationMode.IMMERSIVE_ARTWORK &&
+        (libraryOverlayOpen || artistOverlayOpen) && !showSettings
+    val playbackProgressVisible = playerVisible || miniPlayerVisible
+    LaunchedEffect(pagerState.settledPage, playbackProgressVisible) {
         libraryWasVisible = pagerState.settledPage == libraryPage
-        onPlaybackPageVisibilityChanged(playerVisible, artistPageEnabled && playerVisible && lyricsRequested)
+        onPlaybackProgressVisibilityChanged(playbackProgressVisible)
     }
 
     // CD is always dark, including when the device uses the light theme.
@@ -2923,9 +2933,14 @@ private fun NusaMusicApp(
                                     showVolumeSlider = immersiveVolumeSliderEnabled,
                                     volumeSliderActive = !showSettings && pagerState.settledPage == playerPage,
                                     glassArtworkColor = playerGlassArtworkColor,
-                                    miniPlayerProgress = if (currentSong != null && durationMs > 0L) ({
-                                        positionMsState.value.coerceIn(0L, durationMs).toFloat() / durationMs
-                                    }) else null,
+                                    miniPlayerProgress = currentSong?.let { song ->
+                                        {
+                                            val trackDuration = durationMs.takeIf { it > 0L } ?: song.durationMs
+                                            if (trackDuration > 0L) {
+                                                positionMsState.value.coerceIn(0L, trackDuration).toFloat() / trackDuration
+                                            } else 0f
+                                        }
+                                    },
                                     miniPlayerArtwork = { coverModifier ->
                                         val song = currentSong
                                         if (song != null) {
