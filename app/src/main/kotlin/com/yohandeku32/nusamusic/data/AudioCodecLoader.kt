@@ -3,10 +3,13 @@ package com.yohandeku32.nusamusic.data
 import android.content.Context
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.util.LruCache
 import androidx.compose.runtime.mutableStateMapOf
 import com.yohandeku32.nusamusic.model.Song
 import java.security.MessageDigest
+import kotlin.math.roundToInt
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +34,7 @@ object AudioCodecLoader {
         ): Boolean = size > 2_048
     }
     private val metadataPermit = Semaphore(1)
+    private val bitrateCache = LruCache<String, Int>(256)
     // The LazyColumn recycles track rows when scrolling. Do not tie native
     // audio probing to each row's composition lifecycle: that restarted file
     // reads for ordinary tracks every time they re-entered the viewport.
@@ -181,6 +185,34 @@ object AudioCodecLoader {
                 info
             }
         }
+
+    // Only the full player requests bitrate so scrolling rows never open a second metadata reader.
+    internal suspend fun loadPlaybackBitrate(context: Context, song: Song): Int? =
+        withContext(Dispatchers.IO) {
+            bitrateCache.get(song.uri)?.let { return@withContext it.takeIf { it > 0 } }
+            metadataPermit.withPermit {
+                bitrateCache.get(song.uri)?.let { return@withPermit it.takeIf { it > 0 } }
+                val uri = Uri.parse(song.uri)
+                val reportedBitrate = runCatching {
+                    MediaMetadataRetriever().use { retriever ->
+                        retriever.setDataSource(context, uri)
+                        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
+                            ?.toIntOrNull()?.takeIf { it > 0 }
+                    }
+                }.getOrNull()
+                val bitrate = reportedBitrate ?: estimateAverageBitrate(context, uri, song.durationMs)
+                bitrateCache.put(song.uri, bitrate ?: 0)
+                bitrate
+            }
+        }
+
+    private fun estimateAverageBitrate(context: Context, uri: Uri, durationMs: Long): Int? {
+        if (durationMs <= 0) return null
+        val bytes = runCatching {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+        }.getOrNull()?.takeIf { it > 0 } ?: return null
+        return (bytes * 8_000.0 / durationMs).roundToInt().takeIf { it > 0 }
+    }
 
     private fun inspect(context: Context, uriString: String): AudioCodecInfo? {
         val uri = runCatching { Uri.parse(uriString) }.getOrNull()
