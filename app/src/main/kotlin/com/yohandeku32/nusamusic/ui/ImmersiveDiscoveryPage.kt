@@ -130,7 +130,7 @@ internal fun DiscoveryFeed(
         val rankedArtists = if (data.hasListeningHistory) data.artists.filter { it.plays > 0L } else emptyList()
         val visibleArtists = rankedArtists.ifEmpty { data.artists }
         if (visibleArtists.isNotEmpty()) item(key = "discover-artists") {
-            Column(Modifier.padding(top = 22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 DiscoverySectionTitle(if (rankedArtists.isNotEmpty())
                     discoveryText("Artis teratas", "Top artists")
                     else discoveryText("Artis di koleksimu", "Your artists"))
@@ -146,7 +146,7 @@ internal fun DiscoveryFeed(
         if (data.topTracks.isNotEmpty()) {
             item(key = "discover-top-tracks") {
                 DiscoverySectionTitle(discoveryText("Lagu teratas", "Top songs"),
-                    Modifier.padding(top = 24.dp, bottom = 12.dp))
+                    Modifier.padding(top = 30.dp, bottom = 16.dp))
             }
             itemsIndexed(data.topTracks, key = { _, track -> "ranked:" + track.song.uri },
                 contentType = { _, _ -> "ranked-track" }) { index, track ->
@@ -181,10 +181,10 @@ internal fun DiscoveryFeed(
                             artwork(album.tracks.first(), Modifier.fillMaxWidth().aspectRatio(1f)
                                 .clip(RoundedCornerShape(5.dp)).background(Color(0xFF222222)))
                             Text(album.title, Modifier.padding(top = 9.dp), color = Color.White,
-                                fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                                fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(album.artist, Modifier.padding(top = 3.dp), color = discoveryMuted,
-                                fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(album.artist, Modifier.padding(top = 5.dp), color = discoveryMuted,
+                                fontSize = 12.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -193,7 +193,7 @@ internal fun DiscoveryFeed(
         if (songs.isNotEmpty()) {
             item(key = "discover-recent-heading") {
                 DiscoverySectionTitle(discoveryText("Baru diputar", "Recently played"),
-                    Modifier.padding(top = 24.dp, bottom = 12.dp))
+                    Modifier.padding(top = 30.dp, bottom = 16.dp))
             }
             if (data.recent.isEmpty()) item(key = "discover-recent-empty") {
                 Text(discoveryText("Riwayat akan muncul setelah Anda mendengarkan lagu.",
@@ -206,7 +206,7 @@ internal fun DiscoveryFeed(
                 val play = { if (active) onTogglePlay() else onPlay(song, data.recent) }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                     .clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button, onClick = play)
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     trackArtwork(song, Modifier.size(48.dp).clip(RoundedCornerShape(4.dp))
                         .background(Color(0xFF252525)))
@@ -242,10 +242,10 @@ private fun DiscoverySummary(totalPlays: Long, onLibrary: () -> Unit) {
             radius = size.width * 0.72f
         )
         onDrawBehind { drawRect(glow) }
-    }.padding(start = 22.dp, top = 26.dp, end = 22.dp, bottom = 10.dp)) {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+    }.padding(start = 22.dp, top = 26.dp, end = 22.dp, bottom = 14.dp)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
             Text(discoveryText("Jelajahi", "Discover"), Modifier.weight(1f), color = Color.White,
-                fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
+                fontSize = 23.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold)
             OutlinedButton(onClick = onLibrary,
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
@@ -257,7 +257,7 @@ private fun DiscoverySummary(totalPlays: Long, onLibrary: () -> Unit) {
             Text(formattedCount(totalPlays), Modifier.padding(top = 20.dp), color = Color.White,
                 fontSize = 58.sp, lineHeight = 62.sp, fontWeight = FontWeight.Bold)
             Text(discoveryText("Total pemutaran di koleksimu", "Total plays in your library"),
-                color = discoveryMuted, fontSize = 15.sp, lineHeight = 21.sp)
+                Modifier.padding(top = 6.dp), color = discoveryMuted, fontSize = 15.sp, lineHeight = 21.sp)
         }
     }
 }
@@ -280,12 +280,13 @@ private fun DiscoveryArtistCard(
             Text(rank.toString(), Modifier.align(Alignment.TopStart).padding(14.dp),
                 color = Color.White, fontSize = 37.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold)
         }
-        Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
-            Text(artist.name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+        Column(Modifier.align(Alignment.BottomStart).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(artist.name, color = Color.White, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (rank != null) {
                 Text(playCountLabel(artist.plays), color = Color(0xFFE4E2E6),
-                    fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    fontSize = 14.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -297,16 +298,17 @@ private fun DiscoveryRankedTrack(
     artwork: @Composable (Song, Modifier) -> Unit
 ) {
     Row(Modifier.fillMaxWidth().testTag("discovery-top:" + song.uri)
-        .clickable(role = Role.Button, onClick = onPlay).padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        .clickable(role = Role.Button, onClick = onPlay).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(rank.toString(), Modifier.widthIn(min = 22.dp), textAlign = TextAlign.Center,
             color = discoveryMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         artwork(song, Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF25252C)))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(song.title, color = if (active) discoveryYellow else Color.White,
-                fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(song.artist + " · " + playCountLabel(plays), color = discoveryMuted, fontSize = 13.sp,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                fontSize = 15.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(song.artist, color = discoveryMuted, fontSize = 13.sp, lineHeight = 18.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(playCountLabel(plays), color = discoveryMuted, fontSize = 12.sp, lineHeight = 17.sp)
         }
         Icon(if (active && isPlaying) NusaPlayerIcons.Pause else NusaPlayerIcons.Play,
             if (active && isPlaying) discoveryText("Jeda lagu teratas", "Pause top song")

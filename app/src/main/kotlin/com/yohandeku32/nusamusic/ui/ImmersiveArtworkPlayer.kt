@@ -61,6 +61,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -954,22 +955,34 @@ private fun ImmersiveOverlayActionPill(
 ) {
     val ink = if (lightMode) Color(0xFF171A20) else Color.White
     BoxWithConstraints(modifier.clipToBounds()) {
+        val actionCount = miniPlayerNavigationActionCount(lyricsEnabled, onOpenQueue != null, castButton != null)
+        val hasPlayerPill = !showLibraryActions && actionCount > 1
+        val gap = if (hasPlayerPill) 10.dp else 0.dp
+        val pillPadding = if (hasPlayerPill) 8.dp else 0.dp
         val actionWidth = if (showLibraryActions) 50.dp else {
-            val count = miniPlayerNavigationActionCount(lyricsEnabled, onOpenQueue != null, castButton != null)
-            50.dp.coerceAtMost(maxWidth / count)
+            50.dp.coerceAtMost((maxWidth - gap - pillPadding * 2).coerceAtLeast(0.dp) / actionCount)
         }
-        if (showBackground) {
-            val surface = if (showLibraryActions) {
-                Modifier.matchParentSize().navigationGlassSurface(if (lightMode) 1f else 0f)
-            } else {
-                Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 3.dp)
-                    .height(48.dp).immersiveGlassPill()
+        val surfaceHeight = 48.dp.coerceAtMost(actionWidth)
+        if (showBackground && showLibraryActions) {
+            Box(Modifier.matchParentSize().navigationGlassSurface(if (lightMode) 1f else 0f))
+        } else if (showBackground && hasPlayerPill) {
+            val pillWidth = actionWidth * (actionCount - 1) + pillPadding * 2
+            Box(Modifier.align(Alignment.Center).width(actionWidth + gap + pillWidth).height(surfaceHeight)) {
+                Box(Modifier.align(Alignment.CenterEnd).width(pillWidth).fillMaxHeight()
+                    .testTag("immersive-player-actions-surface").immersiveGlassPill())
             }
-            Box(surface)
         }
-        Row(Modifier.fillMaxSize(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxSize(),
+            if (showLibraryActions) Arrangement.SpaceEvenly else Arrangement.Center,
+            Alignment.CenterVertically
+        ) {
             if (!showLibraryActions) {
-                Box(Modifier.width(actionWidth).onGloballyPositioned(onLeadingPositioned)) {
+                Box(Modifier.size(actionWidth).onGloballyPositioned(onLeadingPositioned),
+                    contentAlignment = Alignment.Center) {
+                    if (showBackground) {
+                        Box(Modifier.size(surfaceHeight).testTag("immersive-player-home-surface").immersiveGlassPill())
+                    }
                     ImmersiveAction(
                         lightMode, Lucide.House,
                         immersiveText("Beranda", "Home"),
@@ -978,6 +991,7 @@ private fun ImmersiveOverlayActionPill(
                     )
                 }
             }
+            if (hasPlayerPill) Spacer(Modifier.width(gap + pillPadding))
             val showLeadingAction = if (onOpenQueue != null) lyricsEnabled else showLibraryActions
             if (showLeadingAction) {
                 Box(Modifier.width(actionWidth).clipToBounds().then(
@@ -1026,6 +1040,7 @@ private fun ImmersiveOverlayActionPill(
             if (castButton != null) {
                 Box(Modifier.size(actionWidth)) { castButton(Modifier.fillMaxSize(), ink) }
             }
+            if (hasPlayerPill) Spacer(Modifier.width(pillPadding))
             if (showLibraryActions) {
                 Crossfade(libraryOpen, animationSpec = tween(95), label = "navigationLibraryHomeGlyph") { returning ->
                     ImmersiveAction(
