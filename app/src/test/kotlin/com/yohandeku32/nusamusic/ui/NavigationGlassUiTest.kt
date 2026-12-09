@@ -320,6 +320,16 @@ class NavigationGlassUiTest {
         assertEquals(1f, miniPlayerBlurFraction(1f), 0.001f)
     }
 
+    @Test fun aShortSlowDownwardSwipeOpensTheMiniPlayer() {
+        player(miniPlayer = true, playbackQueue = true)
+        compose.onNodeWithTag("navigation-preview").performTouchInput {
+            swipe(Offset(centerX, 102f), Offset(centerX, 142f), durationMillis = 300)
+        }
+        settle()
+        compose.onNodeWithTag("library-during-swipe").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Expand player").assertIsDisplayed()
+    }
+
     @Test fun fullPlayerShrinksWithTheFingerAndRestoresAfterReversingTheSwipe() {
         player(miniPlayer = true)
         val original = image()
