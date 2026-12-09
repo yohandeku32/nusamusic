@@ -1,5 +1,6 @@
 package com.yohandeku32.nusamusic.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -16,20 +17,23 @@ import androidx.compose.ui.unit.sp
 import com.yohandeku32.nusamusic.data.AudioCodecInfo
 
 internal val AudioCodecInfo.losslessCodecLabel: String?
-    get() = when (codecName) {
-        "FLAC" -> "FLAC"
-        "Apple Lossless", "ALAC" -> "ALAC"
-        else -> null
-    }
+    get() = losslessCodecName
 
 @Composable
 internal fun LosslessAudioFormat(
     info: AudioCodecInfo?,
     contentColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    solidBadge: Boolean = false
 ) {
-    val codec = info?.losslessCodecLabel ?: return
-    val bitDepth = info.bitDepth?.takeIf { it > 0 }
+    val format = info ?: return
+    val codec = format.losslessCodecLabel ?: format.codecName.takeIf { solidBadge && format.isHiRes } ?: return
+    val bitDepth = format.bitDepth?.takeIf { it > 0 }
+    val shape = RoundedCornerShape(percent = 50)
+    val badgeColor = if (format.isHiRes) Color(0xFFE7B64F) else Color(0xFF79B7FF)
+    val badgeInk = if (format.isHiRes) Color(0xFF251803) else Color(0xFF091A2D)
+    val badgeSurface = if (solidBadge) Modifier.background(badgeColor, shape)
+        else Modifier.border(1.dp, contentColor.copy(alpha = 0.34f), shape)
 
     Row(
         modifier,
@@ -37,14 +41,13 @@ internal fun LosslessAudioFormat(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = if (info.isHiRes) "Hi-Res" else "Lossless",
-            color = contentColor,
+            text = if (format.isHiRes) "Hi-Res" else "Lossless",
+            color = if (solidBadge) badgeInk else contentColor,
             fontSize = 11.sp,
             lineHeight = 13.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
-            modifier = Modifier
-                .border(1.dp, contentColor.copy(alpha = 0.34f), RoundedCornerShape(percent = 50))
+            modifier = badgeSurface
                 .padding(horizontal = 7.dp, vertical = 3.dp)
         )
         Text(

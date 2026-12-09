@@ -3,7 +3,6 @@ package com.yohandeku32.nusamusic.ui
 import android.content.Context
 import java.util.Locale
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -53,9 +52,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -69,7 +65,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
-import com.yohandeku32.nusamusic.R
 import com.yohandeku32.nusamusic.data.AudioCodecLoader
 import com.yohandeku32.nusamusic.model.Song
 import com.composables.icons.lucide.Lucide
@@ -270,7 +265,6 @@ internal fun ImmersiveMusicLibrary(
             visibleUris.forEach { uri -> AudioCodecLoader.requestHiResBadgeOnce(context, uri) }
         }
     }
-    val hiResPainter = painterResource(id = R.drawable.hi_res_audio_logo)
 
     // Debounce text locally in the input composable; sort only settled queries
     // off-main to avoid competing with system keyboard animation.
@@ -586,7 +580,6 @@ internal fun ImmersiveMusicLibrary(
                             ImmersiveTrackRow(
                                 song = song, active = currentSong?.id == song.id,
                                 lightMode = lightMode,
-                                hiResPainter = hiResPainter,
                                 artwork = { track, imageModifier ->
                                     artwork(track, imageModifier, loadArtwork, index)
                                 },
@@ -672,16 +665,14 @@ internal fun ImmersiveMusicLibrary(
 private fun ImmersiveTrackRow(
     song: Song, active: Boolean,
     lightMode: Boolean,
-    hiResPainter: Painter,
     artwork: @Composable (Song, Modifier) -> Unit,
     onPlay: () -> Unit, onPlayNext: () -> Unit, onShare: () -> Unit,
     onDelete: () -> Unit,
     onAlbum: () -> Unit, onArtist: () -> Unit
 ) {
     val palette = immersiveColors(lightMode)
-    // The shared badge map can change without this particular row changing.
-    val isHiRes by remember(song.uri) {
-        derivedStateOf { AudioCodecLoader.isHiResCached(song.uri) }
+    val audioFormat by remember(song.uri) {
+        derivedStateOf { AudioCodecLoader.qualityFormatCached(song.uri) }
     }
     var menuOpen by remember { mutableStateOf(false) }
     Row(
@@ -706,19 +697,16 @@ private fun ImmersiveTrackRow(
                     Spacer(Modifier.width(5.dp))
                 }
                 Text(song.artist.ifBlank { libraryText("Artis tidak diketahui", "Unknown artist") },
-                    color = palette.secondaryText, fontSize = 11.5.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = palette.secondaryText, fontSize = 11.5.sp, lineHeight = 15.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false))
-                if (isHiRes) {
-                    Spacer(Modifier.width(8.dp))
-                    Image(
-                        painter = hiResPainter,
-                        contentDescription = "Hi-Res Audio",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
             }
+            LosslessAudioFormat(
+                info = audioFormat,
+                contentColor = palette.primaryText,
+                modifier = Modifier.padding(top = 4.dp),
+                solidBadge = true
+            )
         }
         Spacer(Modifier.width(7.dp))
         val duration = remember(song.durationMs) { librarySongDuration(song.durationMs) }
