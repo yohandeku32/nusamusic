@@ -600,20 +600,6 @@ internal fun ImmersiveArtworkPlayer(
                                     // Keep this text free of an extra hidden tap target.
                                     modifier = Modifier.padding(top = 5.dp)
                                 )
-                                // Still measured, but entirely faded out with the
-                                // player title when the composer header becomes active.
-                                // Reserve the quality-label row from the very first
-                                // frame. Native FLAC/ALAC inspection may finish later;
-                                // the label fades into this slot instead of moving the
-                                // progress bar and transport controls vertically.
-                                Box(
-                                    Modifier.align(Alignment.Start)
-                                        .padding(top = 4.dp)
-                                        .height(25.dp),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    quality()
-                                }
                             }
                             // Keep its width in the layout on both modes to prevent
                             // changes to title wrapping on every Lyrics toggle.
@@ -631,6 +617,14 @@ internal fun ImmersiveArtworkPlayer(
                             .graphicsLayer { alpha = 1f - shownProgress() }
                             .onSizeChanged { transportHeightPx = it.height }) {
                         progress(Modifier.fillMaxWidth().padding(top = if (wide) 4.dp else if (compact) 10.dp else 14.dp))
+                        // Reserve space before codec metadata is available so controls stay put.
+                        Box(
+                            Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = 31.dp)
+                                .graphicsLayer { alpha = 1f - detailsTransition },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (!detailsOpen) quality()
+                        }
                         Spacer(Modifier.height(progressToTransportGap))
                         // Apple Music-inspired hierarchy: filled transport glyphs,
                         // lighter outline modes and generous, stable touch targets.
