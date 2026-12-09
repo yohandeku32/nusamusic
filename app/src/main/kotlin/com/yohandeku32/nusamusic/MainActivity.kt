@@ -217,14 +217,12 @@ import com.yohandeku32.nusamusic.ui.PlayerScalePreference
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 private fun nusaText(
@@ -266,7 +264,9 @@ class MainActivity : FragmentActivity() {
     private var nextArtistPortraitJob: Job? = null
     private var nextArtistPortraitIds: List<Long> = emptyList()
     // At most two remote artist photos at once, regardless of queue changes.
-    private val artistPortraitSlots = kotlinx.coroutines.sync.Semaphore(2)
+    private val startupPrefetchAt = android.os.SystemClock.uptimeMillis() + 3_000L
+    @Volatile private var lastTouchAt = 0L
+    private var playbackQueueEditRevision = 0L
     private var restoringPlaybackQueue = false
     private var songs by mutableStateOf<List<Song>>(emptyList())
     private var currentSong by mutableStateOf<Song?>(null)
@@ -518,6 +518,21 @@ class MainActivity : FragmentActivity() {
         ).hide(androidx.core.view.WindowInsetsCompat.Type.ime())
     }
 
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        lastTouchAt = android.os.SystemClock.uptimeMillis()
+        return super.dispatchTouchEvent(event)
+    }
+
+    internal suspend fun awaitArtworkPrefetchWindow(maxWaitMs: Long = Long.MAX_VALUE) {
+        val start = android.os.SystemClock.uptimeMillis()
+        while (true) {
+            val now = android.os.SystemClock.uptimeMillis()
+            val waitMs = minOf(maxOf(startupPrefetchAt, lastTouchAt + 550L) - now, maxWaitMs - (now - start))
+            if (waitMs <= 0L) return
+            delay(waitMs)
+        }
+    }
+
     override fun onPause() {
         dismissRestoredKeyboard()
         super.onPause()
@@ -645,7 +660,9 @@ class MainActivity : FragmentActivity() {
                             Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
                             Player.EVENT_REPEAT_MODE_CHANGED
                         )
-                    ) playbackQueueRevision.intValue++
+                    ) {
+                        if (!restoringPlaybackQueue) playbackQueueRevision.intValue++
+                    }
                 }
 
                 override fun onIsPlayingChanged(playing: Boolean) {
@@ -892,31 +909,8 @@ class MainActivity : FragmentActivity() {
             }.getOrNull()
         }
 
-        // One-time migration path for existing installs that only have the
-        // older songs_cache_json + media_id values.
-        val raw = libraryPrefs.getString("songs_cache_json", null) ?: return null
-        return runCatching {
-            val array = JSONArray(raw)
-            var match: Song? = null
-            for (index in 0 until array.length()) {
-                val item = array.getJSONObject(index)
-                if (item.optString("id") != mediaId) continue
-
-                match = Song(
-                    id = item.getLong("id"),
-                    title = item.getString("title"),
-                    artist = item.getString("artist"),
-                    album = item.getString("album"),
-                    uri = item.getString("uri"),
-                    durationMs = item.getLong("durationMs"),
-                    albumId = item.getLong("albumId"),
-                    dateAddedMs = item.optLong("dateAddedMs", 0L),
-                    localArtworkUri = item.optString("localArtworkUri", "").takeIf { it.startsWith("content://") }
-                )
-                break
-            }
-            match
-        }.getOrNull()
+        // For older installs, loadCachedSongs finds the saved track off-main.
+        return null
     }
 
     private fun setPlaybackProgressVisible(visible: Boolean) {
@@ -974,69 +968,69 @@ class MainActivity : FragmentActivity() {
 
     private suspend fun restorePlaybackStateIfNeeded(c: MediaController) {
         val songSnapshot = songs
-        if (songSnapshot.isEmpty() || c.currentMediaItem != null) return
+        if (restoringPlaybackQueue || songSnapshot.isEmpty() || c.currentMediaItem != null) return
 
-        val mediaId = playbackPrefs.getString("media_id", null) ?: return
-        val index = songSnapshot.indexOfFirst { it.id.toString() == mediaId }
-        if (index < 0) return
-
+        val savedId = playbackPrefs.getString("media_id", null)?.toLongOrNull() ?: return
         val savedPosition = playbackPrefs.getLong("position_ms", 0L).coerceAtLeast(0L)
         val savedPlaying = playbackPrefs.getBoolean("is_playing", false)
         val savedShuffle = playbackPrefs.getBoolean("shuffle_enabled", false)
         val savedRepeat = playbackPrefs.getInt("repeat_mode", Player.REPEAT_MODE_OFF)
+        val restoreRevision = playbackQueueEditRevision
+        fun canRestore() = controller === c && playbackQueueEditRevision == restoreRevision
 
-        // MediaItem construction can be expensive for large libraries. Prepare
-        // the lightweight queue objects off the main thread first.
-        val mediaItems = withContext(Dispatchers.Default) {
-            songSnapshot.map(::mediaItemFor)
-        }
-
-        // A scan may have completed while the queue was being prepared.
-        if (songs !== songSnapshot || c.currentMediaItem != null) return
-
-        val batchSize = 48
-
-        // Start with the saved track, then build the surrounding queue in small
-        // batches. This avoids one large setMediaItems() call freezing the UI.
         restoringPlaybackQueue = true
-        c.shuffleModeEnabled = false
-        c.setMediaItems(listOf(mediaItems[index]), 0, savedPosition)
+        try {
+            val (index, mediaItems) = withContext(Dispatchers.Default) {
+                val index = songSnapshot.indexOfFirst { it.id == savedId }
+                index to if (index >= 0) songSnapshot.map(::mediaItemFor) else emptyList()
+            }
+            if (index < 0 || !canRestore() || c.currentMediaItem != null || songs !== songSnapshot) return
 
-        var nextIndex = index + 1
-        while (nextIndex < mediaItems.size) {
-            val endIndex = minOf(nextIndex + batchSize, mediaItems.size)
-            c.addMediaItems(mediaItems.subList(nextIndex, endIndex))
-            nextIndex = endIndex
-            kotlinx.coroutines.yield()
+            // Restore the saved track and nearby Previous/Next entries first.
+            val nearbyStart = (index - 12).coerceAtLeast(0)
+            val nearbyEnd = (index + 13).coerceAtMost(mediaItems.size)
+            c.setMediaItems(mediaItems.subList(nearbyStart, nearbyEnd), index - nearbyStart, savedPosition)
+            c.shuffleModeEnabled = savedShuffle
+            c.repeatMode = savedRepeat
+            currentSong = songSnapshot[index]
+            shuffleEnabled = savedShuffle
+            repeatMode = savedRepeat
+            c.prepare()
+            if (savedPlaying) c.play()
+            isPlaying = c.isPlaying
+            playbackQueueRevision.intValue++
+
+            // Explicit pacing gives UI frames space between Media3 timeline updates.
+            var nextStart = nearbyEnd
+            var previousEnd = nearbyStart
+            while (nextStart < mediaItems.size || previousEnd > 0) {
+                delay(24L)
+                if (!canRestore()) return
+                if (nextStart < mediaItems.size) {
+                    val end = (nextStart + 128).coerceAtMost(mediaItems.size)
+                    c.addMediaItems(mediaItems.subList(nextStart, end))
+                    nextStart = end
+                }
+                if (previousEnd > 0) {
+                    delay(24L)
+                    if (!canRestore()) return
+                    val start = (previousEnd - 128).coerceAtLeast(0)
+                    c.addMediaItems(0, mediaItems.subList(start, previousEnd))
+                    previousEnd = start
+                }
+            }
+            if (c.mediaItemCount == mediaItems.size) queuedPlaybackOrder = songSnapshot
+        } finally {
+            restoringPlaybackQueue = false
+            playbackQueueRevision.intValue++
+            if (controller === c) {
+                if (c.currentMediaItem == null && songs !== songSnapshot && canRestore()) {
+                    lifecycleScope.launch { restorePlaybackStateIfNeeded(c) }
+                } else {
+                    scheduleArtworkLookahead(c)
+                }
+            }
         }
-
-        // Prepend earlier tracks from nearest to farthest so the final queue
-        // retains the same library order with the saved track at its old index.
-        var prefixEnd = index
-        while (prefixEnd > 0) {
-            val prefixStart = (prefixEnd - batchSize).coerceAtLeast(0)
-            c.addMediaItems(0, mediaItems.subList(prefixStart, prefixEnd))
-            prefixEnd = prefixStart
-            kotlinx.coroutines.yield()
-        }
-
-        c.shuffleModeEnabled = savedShuffle
-        c.repeatMode = savedRepeat
-        c.prepare()
-        queuedPlaybackOrder = songSnapshot
-
-        currentSong = songSnapshot[index]
-        shuffleEnabled = savedShuffle
-        repeatMode = savedRepeat
-
-        if (savedPlaying) {
-            c.play()
-            isPlaying = true
-        } else {
-            isPlaying = false
-        }
-        restoringPlaybackQueue = false
-        scheduleArtworkLookahead(c)
     }
 
     private fun toggleShuffle() {
@@ -1063,12 +1057,14 @@ class MainActivity : FragmentActivity() {
 
     private fun loadCachedSongs() {
         lifecycleScope.launch {
-            val cachedSongs = withContext(Dispatchers.IO) {
-                readCachedSongs()
+            val legacySavedId = if (currentSong == null) playbackPrefs.getString("media_id", null)?.toLongOrNull() else null
+            val (cachedSongs, legacySong) = withContext(Dispatchers.IO) {
+                val catalog = readCachedSongs()
+                catalog to legacySavedId?.let { id -> catalog?.firstOrNull { it.id == id } }
             }
-
-            if (cachedSongs != null) {
-                songs = cachedSongs
+            if (cachedSongs != null) songs = cachedSongs
+            if (currentSong == null && controller?.currentMediaItem == null && legacySong != null) {
+                currentSong = legacySong
             }
 
             val shouldScan = (cachedSongs == null || scanAfterCacheLoad) &&
@@ -1082,7 +1078,7 @@ class MainActivity : FragmentActivity() {
             } else if (permissionGranted) {
                 // Check for new tracks while retaining the cached list on
                 // screen. Opening the player does not traverse SAF folders.
-                startMusicScan(scanSelectedFolders = false, showToast = false)
+                scheduleMediaStoreRefresh()
             }
 
             controller?.let { c ->
@@ -1176,9 +1172,6 @@ class MainActivity : FragmentActivity() {
     private suspend fun refreshSongs(scanSelectedFolders: Boolean): Int {
         // Snapshot on main; index and serialize the cache off the UI thread.
         val cachedSongs = songs
-        val previousIds = withContext(Dispatchers.Default) {
-            cachedSongs.mapTo(HashSet()) { it.id }
-        }
         val folderUris = selectedMusicFolders.toSet()
         val checkpoint = readMediaStoreCheckpoint()
         val repository = MusicRepository(this@MainActivity)
@@ -1191,6 +1184,10 @@ class MainActivity : FragmentActivity() {
                 scanSelectedFolders = false,
                 includeMediaStore = permissionGranted
             )
+        }
+
+        if (!scanSelectedFolders && fastScan.songs === cachedSongs && fastScan.checkpoint == checkpoint) {
+            return 0
         }
 
         // With manually selected folders, publish the OS-indexed changes now,
@@ -1218,8 +1215,11 @@ class MainActivity : FragmentActivity() {
 
         val refreshedSongs = completedScan.songs
         val newSongs = withContext(Dispatchers.Default) {
-            if (previousIds.isEmpty()) emptyList()
-            else refreshedSongs.filter { it.id !in previousIds }
+            if (cachedSongs.isEmpty()) emptyList()
+            else {
+                val previousIds = cachedSongs.mapTo(HashSet()) { it.id }
+                refreshedSongs.filter { it.id !in previousIds }
+            }
         }
 
         songs = refreshedSongs
@@ -1284,6 +1284,7 @@ class MainActivity : FragmentActivity() {
         automaticMusicScanJob = lifecycleScope.launch {
             // Indexers often emit multiple notifications for one new file.
             delay(900L)
+            awaitArtworkPrefetchWindow(maxWaitMs = 3_000L)
             startMusicScan(scanSelectedFolders = false, showToast = false)
         }
     }
@@ -1432,6 +1433,7 @@ class MainActivity : FragmentActivity() {
         val queueSongs = orderedSongs.ifEmpty { songs }
         val targetIndex = queueSongs.indexOfFirst { it.id == song.id }
         if (targetIndex < 0) return
+        playbackQueueEditRevision++
 
         // Avoid an O(library size) series of MediaController calls for every
         // carousel tap. This queue only changes when we explicitly load an order.
@@ -1478,7 +1480,7 @@ class MainActivity : FragmentActivity() {
      * Prefetch the current Artist portrait and those of the next six REAL
      * Media3 queue items. The timeline handles shuffle, repeat, and Play Next;
      * the library's display/sort order is never used as a proxy for playback.
-     * All disk/network IO is off-main and is bounded by two fetch slots.
+     * Disk and network work is paced around foreground interaction.
      */
     private fun scheduleArtistPortraitLookahead(player: MediaController) {
         if (restoringPlaybackQueue) return
@@ -1514,25 +1516,17 @@ class MainActivity : FragmentActivity() {
 
         val librarySnapshot = songs
         nextArtistPortraitJob = lifecycleScope.launch {
+            awaitArtworkPrefetchWindow()
             val artists = withContext(Dispatchers.Default) {
                 val byId = librarySnapshot.associateBy { it.id }
                 portraitPrefetchArtists(
                     ids.mapNotNull(byId::get).map { it.artist }
                 )
             }
-            kotlinx.coroutines.supervisorScope {
-                artists.forEachIndexed { index, name ->
-                    launch(Dispatchers.IO) {
-                        // The foreground player gets its first frame first.
-                        // Current Artist starts earliest; upcoming Artists
-                        // follow in playback order without saturating data.
-                        delay(if (index == 0) 120L else 500L + (index - 1) * 140L)
-                        artistPortraitSlots.withPermit {
-                            AppleArtistPortraitLoader.warm(this@MainActivity, name)
-                            if (index < 3) ArtistLogoLoader.warm(this@MainActivity, name)
-                        }
-                    }
-                }
+            artists.forEachIndexed { index, name ->
+                awaitArtworkPrefetchWindow()
+                AppleArtistPortraitLoader.warm(this@MainActivity, name)
+                if (index < 3) ArtistLogoLoader.warm(this@MainActivity, name)
             }
         }
     }
@@ -1541,7 +1535,7 @@ class MainActivity : FragmentActivity() {
      * Keep exactly five real upcoming Media3 entries warm, including its
      * shuffled order. Do not guess the next tracks from library sorting.
      * No ExoPlayer instances are created here (five decoders would stutter);
-     * metadata resolution is capped at two and video-byte IO at one.
+     * speculative artwork is prepared one track at a time.
      */
     private fun scheduleArtworkLookahead(player: MediaController) {
         // Portrait lookahead runs even when animated video artwork is disabled.
@@ -1583,33 +1577,17 @@ class MainActivity : FragmentActivity() {
         if (ids.isEmpty()) return
         val library = songs
         nextArtworkLookaheadJob = lifecycleScope.launch {
-            // Give the foreground Canvas/Apple decoder time to acquire its
-            // first frame before speculative network reads begin.
-            delay(1_100L)
+            awaitArtworkPrefetchWindow()
             val ordered = withContext(Dispatchers.Default) {
                 val byId = library.associateBy { it.id }
                 ids.mapNotNull(byId::get)
             }
-            kotlinx.coroutines.supervisorScope {
-                // Resolve two metadata requests concurrently, but fetch actual
-                // video bytes strictly in playback order (next track first).
-                // A faster response from song five must not take the
-                // bandwidth allocated to the immediate Next track.
-                val lookups = ordered.mapIndexed { offset, song ->
-                    async {
-                        delay(offset * 90L)
-                        AnimatedArtworkQueuePreloader.resolve(
-                            this@MainActivity, song, sourceOrder
-                        )
-                    }
-                }
-                for ((offset, song) in ordered.withIndex()) {
-                    lookups[offset].await()
-                    AnimatedArtworkQueuePreloader.preload(
-                        this@MainActivity, song, priority = offset,
-                        order = sourceOrder
-                    )
-                }
+            ordered.forEachIndexed { offset, song ->
+                awaitArtworkPrefetchWindow()
+                AnimatedArtworkQueuePreloader.preload(
+                    this@MainActivity, song, priority = offset,
+                    order = sourceOrder
+                )
             }
         }
     }
@@ -2298,7 +2276,9 @@ private fun NusaMusicApp(
     var sortedLibrary by remember(songs) {
         mutableStateOf(SortedLibrary(songs, emptyMap()))
     }
-    LaunchedEffect(songs, librarySortOption) {
+    LaunchedEffect(songs, librarySortOption, playerPresentationMode) {
+        // Immersive has its own library ordering and does not use the A-Z index.
+        if (playerPresentationMode == PlayerPresentationMode.IMMERSIVE_ARTWORK) return@LaunchedEffect
         val prepared = withContext(Dispatchers.Default) {
             val ordered = when (librarySortOption) {
                 LibrarySortOption.TITLE_ASC ->
@@ -2362,7 +2342,10 @@ private fun NusaMusicApp(
     LaunchedEffect(songs, artistPageEnabled, artistPrefetchLifecycle) {
         if (artistPageEnabled && songs.isNotEmpty()) {
             artistPrefetchLifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-                com.yohandeku32.nusamusic.data.preloadAppleArtistLibrary(context, songs)
+                val activity = context as? MainActivity
+                com.yohandeku32.nusamusic.data.preloadAppleArtistLibrary(context, songs) {
+                    activity?.awaitArtworkPrefetchWindow()
+                }
             }
         }
     }

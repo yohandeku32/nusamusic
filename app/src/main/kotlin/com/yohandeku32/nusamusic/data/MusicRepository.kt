@@ -79,8 +79,15 @@ class MusicRepository(private val context: Context) {
         includeMediaStore: Boolean = true
     ): MusicScanResult {
         // SAF folders remain available even when READ_MEDIA_AUDIO is denied.
+        val currentCheckpoint = if (includeMediaStore) readMediaStoreCheckpoint() else null
+        if (!scanSelectedFolders && currentCheckpoint != null && currentCheckpoint == previousCheckpoint &&
+            (extraFolderUris.isNotEmpty() || cachedSongs.all { isMediaStoreUri(it.uri) && it.localArtworkUri == null })
+        ) {
+            // There is no change to merge, sort or serialize for an automatic refresh.
+            return MusicScanResult(cachedSongs, currentCheckpoint)
+        }
         val media = if (includeMediaStore) {
-            loadMediaStoreSnapshot(cachedSongs, previousCheckpoint)
+            loadMediaStoreSnapshot(cachedSongs, previousCheckpoint, currentCheckpoint)
         } else {
             MediaScan(emptyList(), null)
         }
@@ -153,9 +160,9 @@ class MusicRepository(private val context: Context) {
 
     private fun loadMediaStoreSnapshot(
         cachedSongs: List<Song>,
-        previousCheckpoint: MediaStoreCheckpoint?
+        previousCheckpoint: MediaStoreCheckpoint?,
+        currentCheckpoint: MediaStoreCheckpoint?
     ): MediaScan {
-        val currentCheckpoint = readMediaStoreCheckpoint()
         val cachedMedia = cachedSongs.filter { isMediaStoreUri(it.uri) }
 
         if (currentCheckpoint != null && currentCheckpoint == previousCheckpoint) {
