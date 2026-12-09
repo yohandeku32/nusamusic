@@ -87,14 +87,17 @@ class ImmersiveDiscoveryPageTest {
         show()
         compose.onNodeWithTag("discovery-artist:artist a").performClick()
         assertEquals("Artist A", selectedArtist)
+        compose.onNodeWithTag("discovery-feed").performScrollToKey("discover-albums")
         compose.onNodeWithTag("discovery-album:artist b\u0000collection two").performClick()
         assertEquals("Collection two", selectedAlbum)
-        compose.onNodeWithText("Song one").performScrollTo().performClick()
+        compose.onNodeWithTag("discovery-feed").performScrollToKey("ranked:" + one.uri)
+        compose.onNodeWithTag("discovery-top:" + one.uri).performClick()
         assertEquals(one, played)
     }
 
     @Test fun currentRecentTrackPausesInsteadOfReplacingTheQueue() {
         show(active = true)
+        compose.onNodeWithTag("discovery-feed").performScrollToKey("recent:" + one.uri)
         compose.onNodeWithContentDescription("Pause").performScrollTo().performClick()
         assertEquals(1, pauses)
         assertNull(played)
@@ -103,6 +106,7 @@ class ImmersiveDiscoveryPageTest {
     @Test fun emptyHistoryIsExplainedWithoutInventedRecentTracks() {
         show(history = false)
         compose.onNodeWithText("Your artists").assertExists()
+        compose.onNodeWithTag("discovery-feed").performScrollToKey("discover-recent-empty")
         compose.onNodeWithText("Your listening history will appear here.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Song one").assertDoesNotExist()
     }
@@ -117,14 +121,16 @@ class ImmersiveDiscoveryPageTest {
     @Test fun portraitLayoutMatchesDiscoveryHierarchy() {
         show()
         compose.onNodeWithText("Discover").assertIsDisplayed()
-        compose.onNodeWithText("Popular artists").assertIsDisplayed()
-        compose.onNodeWithText("Recently played").assertIsDisplayed()
+        compose.onNodeWithText("Top artists").assertIsDisplayed()
+        compose.onNodeWithText("Total plays in your library").assertIsDisplayed()
+        compose.onNodeWithText("Top songs").assertIsDisplayed()
         screenshot("discovery-portrait")
     }
 
     @Test fun narrowScreenAndLargeTypeKeepRecentPlaybackReachable() {
         show(width = 320, scale = 2f)
-        compose.onNodeWithText("Song one").performScrollTo()
+        compose.onNodeWithTag("discovery-feed").performScrollToKey("recent:" + one.uri)
+        compose.onNodeWithText("Song one").assertIsDisplayed()
         compose.onNodeWithContentDescription("Play").performClick()
         assertEquals(one, played)
         val bounds = compose.onNodeWithText("Song one").getUnclippedBoundsInRoot()

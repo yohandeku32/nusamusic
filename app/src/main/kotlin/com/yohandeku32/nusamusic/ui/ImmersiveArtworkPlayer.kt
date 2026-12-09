@@ -973,7 +973,7 @@ private fun ImmersiveOverlayActionPill(
                     ImmersiveAction(
                         lightMode, Lucide.House,
                         immersiveText("Beranda", "Home"),
-                        onLibrary, enabled = actionsEnabled, iconSize = 25.dp, touchSize = actionWidth,
+                        onDiscovery, enabled = actionsEnabled, iconSize = 25.dp, touchSize = actionWidth,
                         iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
                     )
                 }

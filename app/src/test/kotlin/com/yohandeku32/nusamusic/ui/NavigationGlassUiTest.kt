@@ -94,7 +94,10 @@ class NavigationGlassUiTest {
                         }) else null,
                         onOpenQueue = if (playbackQueue) ({ queueTaps++ }) else null,
                         castButton = if (cast) ({ modifier, _ -> Box(modifier.testTag("cast-preview")) }) else null,
-                        onLyrics = { lyrics++ }, onDiscovery = { discoveries++ }, onLibrary = { library.value = true },
+                        onLyrics = { lyrics++ }, onDiscovery = {
+                            discoveries++
+                            if (miniPlayer) discovery.value = true
+                        }, onLibrary = { library.value = true },
                         onSwipeRight = { discovery.value = true },
                         onHome = { library.value = false }, onLibraryClose = { library.value = false },
                         libraryOpen = library.value, libraryLightMode = light,
@@ -223,7 +226,7 @@ class NavigationGlassUiTest {
         }
     }
 
-    @Test fun homeIsInTheCenteredPlayerPillAndOpensTheSongList() {
+    @Test fun homeIsInTheCenteredPlayerPillAndOpensDiscovery() {
         player(miniPlayer = true, playbackQueue = true, cast = true)
         val home = compose.onNodeWithContentDescription("Home").assertIsDisplayed()
         val homeBounds = home.getUnclippedBoundsInRoot()
@@ -246,8 +249,8 @@ class NavigationGlassUiTest {
         settle()
         home.performTouchInput { click() }
         settle()
-        compose.onNodeWithTag("library-during-swipe").assertIsDisplayed()
-        compose.onNodeWithTag("discovery-page").assertDoesNotExist()
+        compose.onNodeWithTag("discovery-page").assertIsDisplayed()
+        compose.onNodeWithTag("library-during-swipe").assertDoesNotExist()
         compose.onNodeWithContentDescription("Home").assertDoesNotExist()
     }
 

@@ -11,10 +11,14 @@ internal data class DiscoveryAlbum(
     val title: String, val tracks: List<Song>
 )
 
+internal data class DiscoveryTrack(val song: Song, val plays: Long)
+
 internal data class DiscoveryContent(
     val albums: List<DiscoveryAlbum>, val artists: List<DiscoveryArtist>,
-    val recent: List<Song>, val hasListeningHistory: Boolean
-)
+    val recent: List<Song>, val topTracks: List<DiscoveryTrack>, val totalPlays: Long
+) {
+    val hasListeningHistory: Boolean get() = totalPlays > 0L
+}
 
 internal object DiscoveryLibrary {
     fun build(songs: List<Song>, counts: Map<String, Long>, recent: Map<String, Long>): DiscoveryContent {
@@ -38,6 +42,11 @@ internal object DiscoveryLibrary {
         val recentSongs = available.filter { (recent[it.uri] ?: 0L) > 0L }
             .sortedWith(compareByDescending<Song> { recent[it.uri] ?: 0L }.thenBy { it.uri })
             .take(20)
-        return DiscoveryContent(albums, artists.take(12), recentSongs, artists.any { it.plays > 0L })
+        val played = available.mapNotNull { song ->
+            counts[song.uri]?.takeIf { it > 0L }?.let { DiscoveryTrack(song, it) }
+        }
+        val topTracks = played.sortedWith(compareByDescending<DiscoveryTrack> { it.plays }
+            .thenBy { it.song.uri }).take(10)
+        return DiscoveryContent(albums, artists.take(12), recentSongs, topTracks, played.sumOf { it.plays })
     }
 }
