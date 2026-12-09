@@ -12,14 +12,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,7 +35,6 @@ import com.yohandeku32.nusamusic.data.AppleMusicAlbumInfoLoader
 import com.yohandeku32.nusamusic.data.AppleMusicAnimatedArtworkLoader
 import com.yohandeku32.nusamusic.model.Song
 import java.util.Locale
-import kotlinx.coroutines.launch
 
 private val albumBackground = Color(0xFF141518)
 private val albumPanel = Color(0xFF26282E)
@@ -137,8 +138,7 @@ internal fun ImmersiveAlbumPage(
             }
             description?.takeIf { it.isNotBlank() }?.let { notes ->
                 item(key = "album-notes") {
-                    Text(notes, Modifier.padding(start = 24.dp, end = 24.dp, bottom = 20.dp),
-                        color = albumMuted, fontSize = 14.sp, lineHeight = 22.sp)
+                    AlbumNotes(notes)
                 }
             }
             item(key = "album-tracks-heading") {
@@ -172,6 +172,38 @@ internal fun ImmersiveAlbumPage(
 }
 
 @Composable
+private fun AlbumNotes(notes: String) {
+    val previewLines = 3
+    var expanded by rememberSaveable(notes) { mutableStateOf(false) }
+    var canExpand by remember(notes) { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 20.dp)) {
+        Text(
+            text = notes,
+            color = albumMuted,
+            fontSize = 14.sp,
+            lineHeight = 22.sp,
+            maxLines = if (expanded) Int.MAX_VALUE else previewLines,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { layout ->
+                canExpand = if (expanded) layout.lineCount > previewLines else layout.hasVisualOverflow
+            }
+        )
+        if (canExpand) {
+            TextButton(
+                onClick = { expanded = !expanded },
+                contentPadding = PaddingValues(vertical = 8.dp)
+            ) {
+                Text(
+                    if (expanded) albumText("Lihat lebih sedikit", "Show less")
+                    else albumText("Lihat selengkapnya", "Show more")
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun AlbumHeader(
     title: String,
     artist: String,
@@ -181,38 +213,30 @@ private fun AlbumHeader(
     artwork: @Composable (Modifier) -> Unit
 ) {
     var motionIndex by remember(motionUrls) { mutableIntStateOf(0) }
-    var motionReady by remember(motionUrls) { mutableStateOf(false) }
     val candidateIndex = motionIndex
     val url = motionUrls.getOrNull(candidateIndex)
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val staticSize = (maxWidth * 0.70f).coerceAtMost(340.dp)
-        val motionHeight = (maxWidth * 1.22f).coerceIn(300.dp, 520.dp)
-        if (motionReady) {
-            Box(Modifier.fillMaxWidth().height(motionHeight)) { artwork(Modifier.matchParentSize()) }
-        }
-        if (url != null) {
-            key(url) {
-                AppleAlbumAnimatedHero(
-                    url = url,
-                    modifier = Modifier.matchParentSize()
-                        .wrapContentHeight(Alignment.Top, unbounded = true).height(motionHeight),
-                    onFirstFrame = { motionReady = true },
-                    onUnavailable = {
-                        if (motionIndex == candidateIndex) {
-                            motionReady = false
-                            motionIndex = candidateIndex + 1
+        val coverHeight = (maxWidth * 1.22f).coerceIn(300.dp, 520.dp)
+        Box(Modifier.fillMaxWidth().height(coverHeight).clipToBounds()) {
+            artwork(Modifier.matchParentSize())
+            if (url != null) {
+                key(url) {
+                    AppleAlbumAnimatedHero(
+                        url = url,
+                        modifier = Modifier.matchParentSize(),
+                        onUnavailable = {
+                            if (motionIndex == candidateIndex) motionIndex = candidateIndex + 1
                         }
-                    }
-                )
+                    )
+                }
             }
-        }
-        if (motionReady) {
             Box(
-                Modifier.fillMaxWidth().height(motionHeight).background(
+                Modifier.matchParentSize().background(
                     Brush.verticalGradient(
                         0.45f to Color.Transparent,
                         0.73f to Color.Black.copy(alpha = AlbumHeroScrimAlpha),
+                        0.94f to albumBackground,
                         1f to albumBackground
                     )
                 )
@@ -220,16 +244,10 @@ private fun AlbumHeader(
         }
         Column(
             Modifier.fillMaxWidth()
-                .padding(top = if (motionReady) motionHeight * 0.74f else 28.dp)
+                .padding(top = coverHeight * 0.74f)
                 .padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            if (!motionReady) {
-                Box(Modifier.size(staticSize).clip(RoundedCornerShape(14.dp)).background(albumPanel)) {
-                    artwork(Modifier.matchParentSize())
-                }
-                Spacer(Modifier.height(18.dp))
-            }
             Text(title, color = albumInk, fontSize = 25.sp, lineHeight = 30.sp,
                 fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Spacer(Modifier.height(5.dp))

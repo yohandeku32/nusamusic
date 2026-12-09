@@ -152,9 +152,10 @@ class ImmersiveArtistHeroTest {
         title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
         assertFalse(layout.single().hasVisualOverflow)
         val cover = compose.onNodeWithTag("hero-art").getUnclippedBoundsInRoot()
-        assertEquals(224f, (cover.right - cover.left).value, 1f)
-        assertEquals((cover.right - cover.left).value, (cover.bottom - cover.top).value, 1f)
-        assertTrue(title.getUnclippedBoundsInRoot().top >= cover.bottom)
+        assertEquals(320f, (cover.right - cover.left).value, 1f)
+        assertEquals(390.4f, (cover.bottom - cover.top).value, 1f)
+        val titleTop = title.getUnclippedBoundsInRoot().top
+        assertTrue(titleTop > cover.top && titleTop < cover.bottom)
         compose.onNodeWithText("Play").performScrollTo().performClick()
         compose.onNodeWithText("Shuffle").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(listOf(song, song), plays) }
