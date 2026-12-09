@@ -140,6 +140,7 @@ internal fun ImmersiveArtworkPlayer(
     var playerBounds by remember { mutableStateOf<Rect?>(null) }
     var navigationPillBounds by remember { mutableStateOf<Rect?>(null) }
     var leadingButtonBounds by remember { mutableStateOf<Rect?>(null) }
+    var navigationExpanded by remember { mutableStateOf(false) }
     val artistLift = remember { Animatable(0f) }
     val settleMiniPlayer = remember {
         spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 500f)
@@ -795,7 +796,7 @@ internal fun ImmersiveArtworkPlayer(
             if (showFullNavigation) {
                 val fullActionsEnabled = !usesDock || (!portalVisible && openingDrag == null)
                 val fullNavLight = if (presentingLibrary && portalVisible && !usesDock) libraryLightMode else lightMode
-                ImmersiveOverlayActionPill(
+                ImmersiveNavigationReveal(
                     modifier = Modifier.absoluteOffset {
                         IntOffset(fullLeft.roundToInt(), (pill.top - root.top).roundToInt())
                     }.size(fullWidth, 56.dp).graphicsLayer {
@@ -804,29 +805,38 @@ internal fun ImmersiveArtworkPlayer(
                             alpha = (1f - shownProgress() / fade).coerceIn(0f, 1f)
                         }
                     },
-                    showLibraryActions = !usesDock,
-                    showBackground = usesDock || portalVisible,
-                    actionsEnabled = fullActionsEnabled,
-                    lightMode = fullNavLight,
-                    lyricsEnabled = lyricsEnabled,
-                    lyricsOpen = lyricsOpen,
-                    queueOpen = queueOpen,
-                    libraryOpen = libraryOpen,
-                    discoveryOpen = discoveryOpen,
-                    liquidGlassEnabled = liquidGlassEnabled,
-                    hasSong = hasSong,
-                    onLeadingPositioned = { coordinates ->
-                        val bounds = coordinates.boundsInRoot()
-                        if (!portalVisible && openingDrag == null && leadingButtonBounds != bounds) leadingButtonBounds = bounds
-                    },
-                    onDiscovery = onDiscovery,
-                    onLyrics = onLyrics,
-                    onOpenQueue = onOpenQueue,
-                    castButton = castButton,
-                    onLibrary = onLibrary,
-                    onHome = onHome,
-                    onSettings = onSettings
-                )
+                    canHide = usesDock,
+                    interactive = fullActionsEnabled,
+                    expanded = navigationExpanded,
+                    onExpandedChange = { navigationExpanded = it },
+                    lightMode = fullNavLight
+                ) { actionsEnabled ->
+                    ImmersiveOverlayActionPill(
+                        modifier = Modifier.fillMaxSize(),
+                        showLibraryActions = !usesDock,
+                        showBackground = usesDock || portalVisible,
+                        actionsEnabled = actionsEnabled,
+                        lightMode = fullNavLight,
+                        lyricsEnabled = lyricsEnabled,
+                        lyricsOpen = lyricsOpen,
+                        queueOpen = queueOpen,
+                        libraryOpen = libraryOpen,
+                        discoveryOpen = discoveryOpen,
+                        liquidGlassEnabled = liquidGlassEnabled,
+                        hasSong = hasSong,
+                        onLeadingPositioned = { coordinates ->
+                            val bounds = coordinates.boundsInRoot()
+                            if (!portalVisible && openingDrag == null && leadingButtonBounds != bounds) leadingButtonBounds = bounds
+                        },
+                        onDiscovery = onDiscovery,
+                        onLyrics = onLyrics,
+                        onOpenQueue = onOpenQueue,
+                        castButton = castButton,
+                        onLibrary = onLibrary,
+                        onHome = onHome,
+                        onSettings = onSettings
+                    )
+                }
             }
             if (miniPlayerArtwork != null && (portalVisible || previewingLibrary)) {
                 CompositionLocalProvider(LocalDensity provides overlayDensity) {

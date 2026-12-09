@@ -125,6 +125,11 @@ class NavigationGlassUiTest {
         settle()
     }
 
+    private fun revealPlayerNavigation() {
+        compose.onNodeWithContentDescription("Show player navigation").performClick()
+        settle()
+    }
+
     private fun settle() {
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
@@ -226,8 +231,20 @@ class NavigationGlassUiTest {
         }
     }
 
+    @Test fun navigationSlidesAwayAfterFourSecondsOfInactivity() {
+        player(miniPlayer = true, playbackQueue = true, cast = true)
+        compose.onNodeWithContentDescription("Home").assertDoesNotExist()
+        revealPlayerNavigation()
+        compose.onNodeWithContentDescription("Home").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(5_000)
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Home").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Show player navigation").assertIsDisplayed()
+    }
+
     @Test fun homeIsInTheCenteredPlayerPillAndOpensDiscovery() {
         player(miniPlayer = true, playbackQueue = true, cast = true)
+        revealPlayerNavigation()
         val home = compose.onNodeWithContentDescription("Home").assertIsDisplayed()
         val homeBounds = home.getUnclippedBoundsInRoot()
         val lyricsBounds = compose.onNodeWithContentDescription("Open lyrics").getUnclippedBoundsInRoot()
@@ -276,6 +293,7 @@ class NavigationGlassUiTest {
 
     @Test fun downwardSwipeOpensLibraryWithMiniPlayerAndKeepsPlaybackControls() {
         player(miniPlayer = true, playbackQueue = true)
+        revealPlayerNavigation()
         val lyricsButton = compose.onNodeWithContentDescription("Open lyrics").assertIsDisplayed()
         val queueButton = compose.onNodeWithContentDescription("Playback queue").assertIsDisplayed()
         assertTrue(lyricsButton.getUnclippedBoundsInRoot().right < queueButton.getUnclippedBoundsInRoot().left)
@@ -328,6 +346,7 @@ class NavigationGlassUiTest {
 
     @Test fun returningFromArtistKeepsPlayerActionsAtTheirOriginalHorizontalPosition() {
         player(miniPlayer = true, playbackQueue = true)
+        revealPlayerNavigation()
         val lyrics = compose.onNodeWithContentDescription("Open lyrics")
         val initialLeft = lyrics.getUnclippedBoundsInRoot().left.value
         val player = compose.onNodeWithTag("navigation-preview")
@@ -392,7 +411,7 @@ class NavigationGlassUiTest {
         assertArrayEquals(pixels(original), pixels(restored))
         original.recycle()
         restored.recycle()
-        compose.onNodeWithContentDescription("Open lyrics").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Show player navigation").assertIsDisplayed()
     }
 
     @Test fun miniPlayerSurfaceKeepsADarkTintOnDarkPages() {
