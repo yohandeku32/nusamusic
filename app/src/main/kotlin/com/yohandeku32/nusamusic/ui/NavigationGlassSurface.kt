@@ -99,9 +99,11 @@ internal fun Modifier.miniPlayerProgress(
 ): Modifier = drawBehind {
     if (playbackProgress == null || size.width <= 0f) return@drawBehind
 
-    val trackWidth = size.width
+    val inset = 4.dp.toPx()
+    val trackWidth = (size.width - 2f * inset).coerceAtLeast(0f)
+    if (trackWidth == 0f) return@drawBehind
     val thickness = 2.dp.toPx()
-    val start = Offset(0f, size.height - 3.dp.toPx())
+    val start = Offset(inset, size.height - 5.dp.toPx())
     val radius = CornerRadius(thickness / 2)
     drawRoundRect(
         color = Color.White.copy(alpha = 0.19f),

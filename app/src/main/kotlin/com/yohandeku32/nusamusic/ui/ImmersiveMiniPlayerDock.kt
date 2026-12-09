@@ -47,10 +47,14 @@ internal fun ImmersiveMiniPlayerControls(
     modifier: Modifier = Modifier
 ) {
     BoxWithConstraints(modifier) {
-        val sidePadding = if (maxWidth >= 220.dp) 14.dp else 10.dp
+        val sidePadding = when {
+            maxWidth >= 300.dp -> 22.dp
+            maxWidth >= 220.dp -> 18.dp
+            else -> 14.dp
+        }
         val controlsWidth = (maxWidth - sidePadding * 2).coerceAtLeast(0.dp)
         val showTitles = controlsWidth >= 144.dp
-        val showShortcuts = controlsWidth >= 240.dp
+        val showShortcuts = controlsWidth >= 232.dp
         Row(
             Modifier.fillMaxSize().padding(start = sidePadding, end = sidePadding, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
