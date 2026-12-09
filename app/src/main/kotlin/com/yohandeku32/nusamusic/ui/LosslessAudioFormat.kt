@@ -2,7 +2,6 @@ package com.yohandeku32.nusamusic.ui
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,7 +46,11 @@ internal fun LosslessAudioFormat(
     val fontSize = if (showStreamDetails) 10.sp else 11.sp
     val lineHeight = if (showStreamDetails) 12.sp else 13.sp
 
-    val labels: @Composable () -> Unit = {
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(if (showStreamDetails) 6.dp else 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Text(
             text = if (format.isHiRes) "Hi-Res" else "Lossless",
             color = contentColor,
@@ -73,19 +76,5 @@ internal fun LosslessAudioFormat(
             maxLines = if (showStreamDetails) 2 else 1,
             overflow = if (showStreamDetails) TextOverflow.Ellipsis else TextOverflow.Clip
         )
-    }
-
-    if (showStreamDetails) {
-        Column(
-            modifier,
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) { labels() }
-    } else {
-        Row(
-            modifier,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) { labels() }
     }
 }
