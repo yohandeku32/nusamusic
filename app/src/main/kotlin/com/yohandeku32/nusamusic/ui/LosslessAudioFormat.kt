@@ -1,6 +1,5 @@
 package com.yohandeku32.nusamusic.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -33,9 +32,9 @@ internal fun LosslessAudioFormat(
         Text(
             text = label,
             modifier = modifier
-                .background(Color.White, RoundedCornerShape(5.dp))
+                .border(1.dp, contentColor.copy(alpha = 0.42f), RoundedCornerShape(5.dp))
                 .padding(horizontal = 8.dp, vertical = 4.dp),
-            color = Color(0xFF171A20),
+            color = contentColor.copy(alpha = 0.88f),
             fontSize = 12.sp,
             lineHeight = 15.sp,
             fontWeight = FontWeight.SemiBold,
