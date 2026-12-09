@@ -223,7 +223,7 @@ class NavigationGlassUiTest {
         }
     }
 
-    @Test fun homeAndPlayerActionsAreCenteredTogetherAndHomeOpensTheSongList() {
+    @Test fun homeIsInTheCenteredPlayerPillAndOpensTheSongList() {
         player(miniPlayer = true, playbackQueue = true, cast = true)
         val home = compose.onNodeWithContentDescription("Home").assertIsDisplayed()
         val homeBounds = home.getUnclippedBoundsInRoot()
