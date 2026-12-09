@@ -75,7 +75,8 @@ class NavigationGlassUiTest {
         fontScale: Float = 1f,
         hasSong: Boolean = true,
         miniPlayer: Boolean = false,
-        playbackQueue: Boolean = false
+        playbackQueue: Boolean = false,
+        cast: Boolean = false
     ) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -92,6 +93,7 @@ class NavigationGlassUiTest {
                             Box(artworkModifier.background(Color.DarkGray))
                         }) else null,
                         onOpenQueue = if (playbackQueue) ({ queueTaps++ }) else null,
+                        castButton = if (cast) ({ modifier, _ -> Box(modifier.testTag("cast-preview")) }) else null,
                         onLyrics = { lyrics++ }, onDiscovery = { discoveries++ }, onLibrary = { library.value = true },
                         onSwipeRight = { discovery.value = true },
                         onHome = { library.value = false }, onLibraryClose = { library.value = false },
@@ -219,6 +221,28 @@ class NavigationGlassUiTest {
             val context = ContextThemeWrapper(compose.activity, R.style.Theme_NusaMusic)
             assertNotNull(MediaRouteButton(context))
         }
+    }
+
+    @Test fun homeIsInTheCenteredPlayerPillAndOpensTheSongList() {
+        player(miniPlayer = true, playbackQueue = true, cast = true)
+        val home = compose.onNodeWithContentDescription("Home").assertIsDisplayed()
+        val homeBounds = home.getUnclippedBoundsInRoot()
+        val lyricsBounds = compose.onNodeWithContentDescription("Open lyrics").getUnclippedBoundsInRoot()
+        val queueBounds = compose.onNodeWithContentDescription("Playback queue").getUnclippedBoundsInRoot()
+        val castBounds = compose.onNodeWithTag("cast-preview").getUnclippedBoundsInRoot()
+        val playerBounds = compose.onNodeWithTag("navigation-preview").getUnclippedBoundsInRoot()
+        assertTrue(homeBounds.right < lyricsBounds.left)
+        assertTrue(lyricsBounds.right < queueBounds.left)
+        assertTrue(queueBounds.right < castBounds.left)
+        assertEquals(
+            ((playerBounds.left + playerBounds.right) / 2f).value,
+            ((homeBounds.left + castBounds.right) / 2f).value,
+            2f
+        )
+        home.performClick()
+        settle()
+        compose.onNodeWithTag("library-during-swipe").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Home").assertDoesNotExist()
     }
 
     @Test fun discoveryUsesTheSameFullWidthMiniPlayerAsLibrary() {

@@ -27,6 +27,8 @@ import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import com.moriafly.salt.ui.Icon as SaltIcon
@@ -336,8 +338,8 @@ internal fun ImmersiveArtworkPlayer(
         val navigationWidth = if (miniPlayerArtwork == null) {
             if (lyricsEnabled) 242.dp else 194.dp
         } else {
-            val baseWidth = if (lyricsEnabled) 132.dp else 76.dp
-            baseWidth + if (castButton != null) 50.dp else 0.dp
+            val actionCount = miniPlayerNavigationActionCount(lyricsEnabled, onOpenQueue != null, castButton != null)
+            50.dp * actionCount + 32.dp
         }
         val horizontal = if (tightControls) ((controlsViewport - navigationWidth) / 2)
             .coerceIn(0.dp, 12.dp) else if (wide) 20.dp else if (compact) 24.dp else 28.dp
@@ -926,6 +928,9 @@ private fun LyricsHeaderCredit(label: String, names: String, fontSize: androidx.
     )
 }
 
+private fun miniPlayerNavigationActionCount(lyrics: Boolean, queue: Boolean, cast: Boolean): Int =
+    1 + (if (lyrics) 1 else 0) + (if (queue) 1 else 0) + (if (cast) 1 else 0)
+
 @Composable
 private fun ImmersiveOverlayActionPill(
     modifier: Modifier,
@@ -950,8 +955,11 @@ private fun ImmersiveOverlayActionPill(
     onSettings: () -> Unit
 ) {
     val ink = if (lightMode) Color(0xFF171A20) else Color.White
-    val actionWidth = 50.dp
-    Box(modifier.clipToBounds()) {
+    BoxWithConstraints(modifier.clipToBounds()) {
+        val actionWidth = if (showLibraryActions) 50.dp else {
+            val count = miniPlayerNavigationActionCount(lyricsEnabled, onOpenQueue != null, castButton != null)
+            50.dp.coerceAtMost(maxWidth / count)
+        }
         if (showBackground) {
             val surface = if (showLibraryActions) {
                 Modifier.matchParentSize().navigationGlassSurface(if (lightMode) 1f else 0f)
@@ -962,8 +970,21 @@ private fun ImmersiveOverlayActionPill(
             Box(surface)
         }
         Row(Modifier.fillMaxSize(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
-            if (onOpenQueue == null || lyricsEnabled) {
-                Box(Modifier.width(actionWidth).clipToBounds().onGloballyPositioned(onLeadingPositioned)) {
+            if (!showLibraryActions) {
+                Box(Modifier.width(actionWidth).onGloballyPositioned(onLeadingPositioned)) {
+                    ImmersiveAction(
+                        lightMode, Icons.Outlined.Home,
+                        immersiveText("Beranda", "Home"),
+                        onLibrary, enabled = actionsEnabled, iconSize = 23.dp, touchSize = actionWidth,
+                        iconTint = ink, liquidMotion = liquidGlassEnabled
+                    )
+                }
+            }
+            val showLeadingAction = if (onOpenQueue != null) lyricsEnabled else showLibraryActions
+            if (showLeadingAction) {
+                Box(Modifier.width(actionWidth).clipToBounds().then(
+                    if (showLibraryActions) Modifier.onGloballyPositioned(onLeadingPositioned) else Modifier
+                )) {
                     if (onOpenQueue != null) {
                         ImmersiveAction(
                             lightMode, Lucide.MessageSquareQuote,
