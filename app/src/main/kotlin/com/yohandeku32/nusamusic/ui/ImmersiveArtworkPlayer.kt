@@ -327,11 +327,11 @@ internal fun ImmersiveArtworkPlayer(
         // Composer has independent, compact top geometry. The normal title
         // remains in its original layout slot (invisible in Lyrics mode), so
         // the seek bar, five transport buttons and lower pill never shift.
-        val lyricsViewportTop = if (wide) targetHeaderTop + 48.dp
-            else targetHeaderTop + 48.dp
-        val lyricsBottomReserve = if (wide) bottomInset + 20.dp
+        val queueViewportTop = targetHeaderTop + 36.dp
+        val lyricsHeaderSpace = 12.dp
+        val detailsBottomReserve = if (wide) bottomInset + 20.dp
             else transportHeight + bottomInset + playerBottomPadding + 12.dp
-        val lyricsViewportHeight = (viewportHeight - lyricsViewportTop - lyricsBottomReserve)
+        val detailsViewportHeight = (viewportHeight - queueViewportTop - detailsBottomReserve)
             .coerceAtLeast(0.dp)
         // Keep the artwork balanced as the foreground adapts to the
         // compact, evenly spaced transport controls.
@@ -423,17 +423,17 @@ internal fun ImmersiveArtworkPlayer(
                     )
                 }
 
-                // Both panels use the same space between the top inset and playback controls.
-                if (lyricsViewportHeight > 0.dp) {
+                // Lyrics reserve extra space for the songwriter credits above them.
+                if (detailsViewportHeight > 0.dp) {
                     Box(
                         Modifier.align(if (wide) Alignment.TopStart else Alignment.TopCenter)
                             .fillMaxWidth(if (wide) (1f - controlsFraction).coerceIn(0.42f, 0.75f) else 1f)
-                            .padding(start = 20.dp, end = 16.dp, top = lyricsViewportTop)
-                            .height(lyricsViewportHeight)
+                            .padding(start = 20.dp, end = 16.dp, top = queueViewportTop)
+                            .height(detailsViewportHeight)
                     ) {
                         androidx.compose.animation.AnimatedVisibility(
                             visible = lyricsEnabled && showLyricsContent && !queueOpen,
-                            modifier = Modifier.matchParentSize(),
+                            modifier = Modifier.matchParentSize().padding(top = lyricsHeaderSpace),
                             enter = fadeIn(animationSpec = tween(240)),
                             exit = fadeOut(animationSpec = tween(160))
                         ) {

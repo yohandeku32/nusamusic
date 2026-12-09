@@ -48,7 +48,7 @@ internal fun ImmersiveQueuePanel(
         item {
             Text(
                 queueText("Antrean lagu", "Playback queue"),
-                color = palette.primaryText,
+                color = Color.White,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(bottom = 12.dp)
@@ -56,27 +56,27 @@ internal fun ImmersiveQueuePanel(
         }
         queue.current?.let { current ->
             item {
-                Text(queueText("Lagu saat ini", "Current track"), color = palette.secondaryText,
+                Text(queueText("Lagu saat ini", "Current track"), color = Color.White,
                     fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp))
                 QueueTrackRow(
-                    current, palette.primaryText, palette.secondaryText,
+                    current,
                     modifier = Modifier.clip(rowShape).background(palette.activeRow)
                 ) { artwork(current, it) }
             }
         }
         item {
-            Text(queueText("Berikutnya", "Up next"), color = palette.secondaryText,
+            Text(queueText("Berikutnya", "Up next"), color = Color.White,
                 fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
         }
         if (queue.upcoming.isEmpty()) {
             item {
                 Text(queueText("Belum ada lagu berikutnya.", "No upcoming tracks."),
-                    color = palette.secondaryText, modifier = Modifier.padding(vertical = 12.dp))
+                    color = Color.White, modifier = Modifier.padding(vertical = 12.dp))
             }
         } else {
             items(queue.upcoming, key = { it.index }) { track ->
                 QueueTrackRow(
-                    track, palette.primaryText, palette.secondaryText,
+                    track,
                     modifier = Modifier.clip(rowShape).clickable(role = Role.Button) { onPlay(track) }
                 ) { artwork(track, it) }
             }
@@ -87,8 +87,6 @@ internal fun ImmersiveQueuePanel(
 @Composable
 private fun QueueTrackRow(
     track: PlaybackQueueTrack,
-    titleColor: Color,
-    artistColor: Color,
     modifier: Modifier = Modifier,
     artwork: @Composable (Modifier) -> Unit
 ) {
@@ -100,11 +98,11 @@ private fun QueueTrackRow(
         artwork(Modifier.size(42.dp).clip(RoundedCornerShape(7.dp)))
         Column(Modifier.weight(1f)) {
             Text(track.title.ifBlank { queueText("Lagu tanpa judul", "Untitled track") },
-                color = titleColor, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                color = Color.White, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (track.artist.isNotBlank()) {
-                Spacer(Modifier.height(3.dp))
-                Text(track.artist, fontSize = 12.sp, color = artistColor,
+                Spacer(Modifier.height(1.dp))
+                Text(track.artist, fontSize = 12.sp, lineHeight = 14.sp, color = Color.White,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
