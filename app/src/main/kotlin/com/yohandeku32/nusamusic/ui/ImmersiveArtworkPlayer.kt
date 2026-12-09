@@ -123,6 +123,7 @@ internal fun ImmersiveArtworkPlayer(
     onOpenQueue: (() -> Unit)? = null,
     castButton: (@Composable (Modifier, Color) -> Unit)? = null,
     queueOpen: Boolean = false,
+    publisherNames: String = "",
     queue: @Composable (Modifier) -> Unit = {}
 ) {
     var playerBounds by remember { mutableStateOf<Rect?>(null) }
@@ -325,7 +326,9 @@ internal fun ImmersiveArtworkPlayer(
         // remains in its original layout slot (invisible in Lyrics mode), so
         // the seek bar, five transport buttons and lower pill never shift.
         val queueViewportTop = targetHeaderTop + 36.dp
-        val lyricsHeaderSpace = 12.dp
+        var creditsHeightPx by remember { mutableIntStateOf(0) }
+        val creditsHeight = with(density) { creditsHeightPx.toDp() }
+        val lyricsHeaderSpace = (creditsHeight - 36.dp).coerceAtLeast(0.dp) + 12.dp
         val detailsBottomReserve = if (wide) bottomInset + 20.dp
             else transportHeight + bottomInset + playerBottomPadding + 12.dp
         val detailsViewportHeight = (viewportHeight - queueViewportTop - detailsBottomReserve)
@@ -393,31 +396,31 @@ internal fun ImmersiveArtworkPlayer(
                         ))
                 }
 
-                // Dedicated top composer instead of reflowing the large Now Playing
-                // title into smaller credits. Both fades are graphics layers only.
+                // Keep credits separate from the Now Playing title and transport controls.
                 Column(
                     Modifier.align(Alignment.TopStart)
+                        .fillMaxWidth(if (wide) (1f - controlsFraction).coerceIn(0.42f, 0.75f) else 1f)
                         .padding(start = horizontal, end = horizontal, top = targetHeaderTop)
+                        .onSizeChanged { creditsHeightPx = it.height }
                         .graphicsLayer {
                             alpha = composerVisibility * (1f - shownProgress())
                             translationY = (1f - composerVisibility) * 8.dp.toPx()
                         }
                 ) {
-                    Text(
-                        text = immersiveText("PENCIPTA LAGU", "SONGWRITERS"),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White.copy(alpha = 0.58f)
+                    val creditSize = if (compact) 11.sp else 12.sp
+                    LyricsHeaderCredit(
+                        label = immersiveText("PENULIS LAGU", "SONGWRITERS"),
+                        names = composerNames.ifBlank { immersiveText("Kredit belum tersedia", "Credits unavailable") },
+                        fontSize = creditSize
                     )
-                    Text(
-                        text = composerNames.ifBlank { immersiveText("Kredit belum tersedia", "Credits unavailable") },
-                        fontSize = if (compact) 11.sp else 12.sp,
-                        lineHeight = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White.copy(alpha = 0.90f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (publisherNames.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        LyricsHeaderCredit(
+                            label = immersiveText("PENERBIT MUSIK", "MUSIC PUBLISHER"),
+                            names = publisherNames,
+                            fontSize = creditSize
+                        )
+                    }
                 }
 
                 // Lyrics reserve extra space for the songwriter credits above them.
@@ -757,6 +760,26 @@ internal fun ImmersiveArtworkPlayer(
             )
         }
     }
+}
+
+@Composable
+private fun LyricsHeaderCredit(label: String, names: String, fontSize: androidx.compose.ui.unit.TextUnit) {
+    Text(
+        text = label,
+        fontSize = 10.sp,
+        lineHeight = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = Color.White.copy(alpha = 0.58f)
+    )
+    Text(
+        text = names,
+        fontSize = fontSize,
+        lineHeight = 16.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = Color.White.copy(alpha = 0.90f),
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis
+    )
 }
 
 @Composable

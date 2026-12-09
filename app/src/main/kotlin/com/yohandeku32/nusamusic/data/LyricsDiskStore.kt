@@ -35,7 +35,7 @@ class LyricsDiskStore(private val directory: File, private val maxEntries: Int? 
             props.getProperty("source") ?: return null, props.getProperty("plain").toBoolean(),
             props.getProperty("instrumental").toBoolean(), props.getProperty("checkedAt").toLong(),
             SongCredits(creditNames(props.getProperty("composers")), creditNames(props.getProperty("lyricists")),
-                creditNames(props.getProperty("songwriters"))))
+                creditNames(props.getProperty("songwriters")), creditNames(props.getProperty("publishers"))))
         if (entry.content.isEmpty() && !entry.instrumental && (now < entry.checkedAt || now - entry.checkedAt >= MISSING_TTL_MS)) return null
         entry
     }.getOrNull()
@@ -50,6 +50,7 @@ class LyricsDiskStore(private val directory: File, private val maxEntries: Int? 
                 setProperty("composers", entry.credits.composers.joinToString("\u0000"))
                 setProperty("lyricists", entry.credits.lyricists.joinToString("\u0000"))
                 setProperty("songwriters", entry.credits.songwriters.joinToString("\u0000"))
+                setProperty("publishers", entry.credits.publishers.joinToString("\u0000"))
                 setProperty("version", "1"); setProperty("content", entry.content)
                 setProperty("source", entry.source); setProperty("plain", entry.plain.toString())
                 setProperty("instrumental", entry.instrumental.toString()); setProperty("checkedAt", entry.checkedAt.toString())

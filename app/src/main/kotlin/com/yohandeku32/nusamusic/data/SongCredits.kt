@@ -4,13 +4,15 @@ package com.yohandeku32.nusamusic.data
 data class SongCredits(
     val composers: List<String> = emptyList(),
     val lyricists: List<String> = emptyList(),
-    val songwriters: List<String> = emptyList()
+    val songwriters: List<String> = emptyList(),
+    val publishers: List<String> = emptyList()
 ) {
-    val isEmpty: Boolean get() = composers.isEmpty() && lyricists.isEmpty() && songwriters.isEmpty()
+    val hasAuthorCredits: Boolean get() = composers.isNotEmpty() || lyricists.isNotEmpty() || songwriters.isNotEmpty()
+    val isEmpty: Boolean get() = !hasAuthorCredits && publishers.isEmpty()
 
     fun withFallback(other: SongCredits) = SongCredits(
         composers.ifEmpty { other.composers }, lyricists.ifEmpty { other.lyricists },
-        songwriters.ifEmpty { other.songwriters }
+        songwriters.ifEmpty { other.songwriters }, publishers.ifEmpty { other.publishers }
     )
 }
 /**

@@ -12,6 +12,7 @@ internal class EmbeddedLyricsReader(
     private val candidates = ArrayList<String>()
     private val composers = LinkedHashSet<String>()
     private val lyricists = LinkedHashSet<String>()
+    private val publishers = LinkedHashSet<String>()
     private var bytesRead = 0
     private var atomsRead = 0
     private var preferredPlainLyrics: String? = null
@@ -43,7 +44,7 @@ internal class EmbeddedLyricsReader(
             magic.text(0, 4) in setOf("RIFF", "FORM") -> isolate { riff(start, magic.text(0, 4) == "RIFF") }
         }
         return EmbeddedLyricsMetadata(
-            candidates.toList(), SongCredits(composers.toList(), lyricists.toList()),
+            candidates.toList(), SongCredits(composers.toList(), lyricists.toList(), publishers = publishers.toList()),
             preferredPlainLyrics
         )
     }
@@ -73,6 +74,7 @@ internal class EmbeddedLyricsReader(
         val names = when (role) {
             "COMPOSER", "TCOM", "TCM" -> composers
             "LYRICIST", "TEXT", "TXT" -> lyricists
+            "PUBLISHER", "MUSIC PUBLISHER", "MUSIC_PUBLISHER", "TPUB", "TPB" -> publishers
             else -> return
         }
         if (text.length > 8192) return
@@ -106,7 +108,7 @@ internal class EmbeddedLyricsReader(
             val format = if (version == 2) 0 else body.u(p + 9)
             val payloadStart = p + headerSize
             p += headerSize + size
-            if (name !in setOf("USLT", "ULT", "SYLT", "SLT", "TXXX", "TXX", "TCOM", "TCM", "TEXT", "TXT")) continue
+            if (name !in setOf("USLT", "ULT", "SYLT", "SLT", "TXXX", "TXX", "TCOM", "TCM", "TEXT", "TXT", "TPUB", "TPB")) continue
             var payload = body.copyOfRange(payloadStart, p)
             if ((version == 3 && format and 0xC0 != 0) || (version == 4 && format and 0x0C != 0)) continue
             isolate {
@@ -121,7 +123,8 @@ internal class EmbeddedLyricsReader(
                         add(decode(payload.copyOfRange(afterDescription, payload.size), encoding))
                     }
                     "SYLT", "SLT" -> sylt(payload)
-                    "TCOM", "TCM", "TEXT", "TXT" -> field(name, decode(payload.copyOfRange(1, payload.size), payload.u(0)))
+                    "TCOM", "TCM", "TEXT", "TXT", "TPUB", "TPB" ->
+                        field(name, decode(payload.copyOfRange(1, payload.size), payload.u(0)))
                     else -> {
                         val encoding = payload.u(0)
                         val (key, valueStart) = terminated(payload, 1, encoding)

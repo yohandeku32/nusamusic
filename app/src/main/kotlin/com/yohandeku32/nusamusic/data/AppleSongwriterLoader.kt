@@ -15,48 +15,48 @@ import java.text.Normalizer
 import java.util.Locale
 
 internal object AppleSongwriterLoader {
-    private data class Entry(val names: List<String>, val expiresAt: Long)
+    private data class Entry(val credits: SongCredits, val expiresAt: Long)
     private val cache = LruCache<String, Entry>(160)
 
-    fun cached(song: Song): List<String> = cache.get(key(song, appleArtistWordmarkStorefront()))
-        ?.takeIf { it.expiresAt > System.currentTimeMillis() }?.names.orEmpty()
+    fun cached(song: Song): SongCredits? = cache.get(key(song, appleArtistWordmarkStorefront()))
+        ?.takeIf { it.expiresAt > System.currentTimeMillis() }?.credits
 
-    suspend fun load(song: Song): List<String> = withContext(Dispatchers.IO) {
+    suspend fun load(song: Song): SongCredits = withContext(Dispatchers.IO) {
         val artist = ArtistNameUtils.firstArtist(song.artist)
         if (song.title.isBlank() || buildAppleMusicPortraitUrl(artist) == null) {
-            return@withContext emptyList()
+            return@withContext SongCredits()
         }
 
         val storefront = appleArtistWordmarkStorefront()
         val cacheKey = key(song, storefront)
         cache.get(cacheKey)?.takeIf { it.expiresAt > System.currentTimeMillis() }?.let {
-            return@withContext it.names
+            return@withContext it.credits
         }
 
-        val names = try {
+        val credits = try {
             val term = URLEncoder.encode("$artist ${song.title}", "UTF-8")
             val region = storefront.uppercase(Locale.ROOT)
             val response = requestAppleArtistResource(
                 "https://itunes.apple.com/search?entity=song&media=music&country=$region&limit=20&term=$term"
             )
-            if (response.status != 200) return@withContext emptyList()
+            if (response.status != 200) return@withContext SongCredits()
             val matches = matchedAppleSongIds(response.bytes.toString(Charsets.UTF_8), song)
             matches.firstNotNullOfOrNull { id ->
                 val page = requestAppleArtistResource("https://music.apple.com/$storefront/song/$id")
                 if (page.status != 200) null
-                else appleSongwritersFromPage(page.bytes.toString(Charsets.UTF_8), id)
-                    .takeIf { it.isNotEmpty() }
-            }.orEmpty()
+                else appleSongCreditsFromPage(page.bytes.toString(Charsets.UTF_8), id)
+                    .takeIf { !it.isEmpty }
+            } ?: SongCredits()
         } catch (_: IOException) {
             currentCoroutineContext().ensureActive()
-            return@withContext emptyList()
+            return@withContext SongCredits()
         } catch (_: JSONException) {
-            return@withContext emptyList()
+            return@withContext SongCredits()
         }
         currentCoroutineContext().ensureActive()
-        val ttl = if (names.isEmpty()) 10 * 60_000L else 24 * 60 * 60_000L
-        cache.put(cacheKey, Entry(names, System.currentTimeMillis() + ttl))
-        names
+        val ttl = if (credits.isEmpty) 10 * 60_000L else 24 * 60 * 60_000L
+        cache.put(cacheKey, Entry(credits, System.currentTimeMillis() + ttl))
+        credits
     }
 
     private fun key(song: Song, storefront: String) =
@@ -88,10 +88,11 @@ internal fun matchedAppleSongIds(search: String, song: Song): List<String> {
     return ranked.map { it.optLong("trackId").toString() }.distinct().take(2).toList()
 }
 
-internal fun appleSongwritersFromPage(html: String, songId: String): List<String> {
+internal fun appleSongCreditsFromPage(html: String, songId: String): SongCredits {
     val writers = linkedSetOf<String>()
     val composers = linkedSetOf<String>()
-    val pages = appleMusicServerData(html) ?: return emptyList()
+    val publishers = linkedSetOf<String>()
+    val pages = appleMusicServerData(html) ?: return SongCredits()
     for (page in pages) {
         val entries = page.optJSONArray("data").objects()
         for (entry in entries) {
@@ -110,11 +111,12 @@ internal fun appleSongwritersFromPage(html: String, songId: String): List<String
                         when (roles.optString(index).lowercase(Locale.ROOT)) {
                             "songwriter" -> writers.add(name)
                             "composer", "composer lyricist" -> composers.add(name)
+                            "publisher", "music publisher" -> publishers.add(name)
                         }
                     }
                 }
             }
         }
     }
-    return (writers + composers).toList()
+    return SongCredits(songwriters = (writers + composers).toList(), publishers = publishers.toList())
 }
