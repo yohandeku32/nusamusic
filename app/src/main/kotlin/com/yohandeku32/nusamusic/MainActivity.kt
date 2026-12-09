@@ -1990,6 +1990,8 @@ private data class StackAlbum(
     val tracks: List<Song>
 )
 
+private enum class ImmersiveDestination { Player, Library, Discovery }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NusaMusicApp(
@@ -2038,11 +2040,14 @@ private fun NusaMusicApp(
 ) {
     var isFavorite by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
-    var artistOverlayOpen by remember { mutableStateOf(false) }
     var discoveryArtistName by remember { mutableStateOf<String?>(null) }
     var artistOpenedFromPlayer by remember { mutableStateOf(false) }
     val discoveryListState = androidx.compose.foundation.lazy.rememberLazyListState()
-    var libraryOverlayOpen by remember { mutableStateOf(startInLibrary) }
+    var immersiveDestination by remember {
+        mutableStateOf(if (startInLibrary) ImmersiveDestination.Library else ImmersiveDestination.Player)
+    }
+    val artistOverlayOpen = immersiveDestination == ImmersiveDestination.Discovery
+    val libraryOverlayOpen = immersiveDestination == ImmersiveDestination.Library
     // Decode animated artwork only after either immersive overlay has fully
     // closed; restarting Media3 while the pill is moving causes a brief hitch.
     var immersiveVideoSuspended by remember { mutableStateOf(false) }
@@ -2361,8 +2366,7 @@ private fun NusaMusicApp(
     }
     LaunchedEffect(playerPresentationMode) {
         if (!artistPageEnabled) {
-            artistOverlayOpen = false
-            libraryOverlayOpen = false
+            immersiveDestination = ImmersiveDestination.Player
         }
     }
     val playerScrollState =
@@ -2387,11 +2391,20 @@ private fun NusaMusicApp(
         discoveryArtistName = name
         scope.launch { state.listState.scrollToItem(0) }
     }
+    fun closeDiscovery() {
+        if (immersiveDestination == ImmersiveDestination.Discovery) {
+            immersiveDestination = ImmersiveDestination.Player
+        }
+    }
+    fun closeLibrary() {
+        if (immersiveDestination == ImmersiveDestination.Library) {
+            immersiveDestination = ImmersiveDestination.Player
+        }
+    }
     fun openImmersiveLibrary() {
-        artistOverlayOpen = false
         lyricsRequested = false
         showPlaybackQueue = false
-        libraryOverlayOpen = true
+        immersiveDestination = ImmersiveDestination.Library
     }
     var alphabetVisible by remember { mutableStateOf(false) }
     var alphabetDragging by remember { mutableStateOf(false) }
@@ -2684,13 +2697,12 @@ private fun NusaMusicApp(
     // Physical Android Back must dismiss it even when its search isn't active.
     androidx.activity.compose.BackHandler(
         enabled = libraryOverlayOpen && !showSettings
-    ) { libraryOverlayOpen = false }
+    ) { closeLibrary() }
     LaunchedEffect(pagerState.settledPage) {
         if (pagerState.settledPage != playerPage) {
             lyricsRequested = false
             showPlaybackQueue = false
-            artistOverlayOpen = false
-            libraryOverlayOpen = false
+            immersiveDestination = ImmersiveDestination.Player
         }
     }
 
@@ -2820,19 +2832,17 @@ private fun NusaMusicApp(
                                     onShuffle = onToggleShuffle, onRepeat = onToggleRepeat,
                                     onFavorite = { isFavorite = !isFavorite },
                                     onLyrics = {
-                                        artistOverlayOpen = false
-                                        libraryOverlayOpen = false
+                                        immersiveDestination = ImmersiveDestination.Player
                                         showPlaybackQueue = false
                                         lyricsRequested = !lyricsRequested
                                     },
                                     onDiscovery = {
-                                        if (!artistOverlayOpen || libraryOverlayOpen) {
+                                        if (!artistOverlayOpen) {
                                             lyricsRequested = false
                                             showPlaybackQueue = false
                                             discoveryArtistName = null
                                             artistOpenedFromPlayer = false
-                                            libraryOverlayOpen = false
-                                            artistOverlayOpen = true
+                                            immersiveDestination = ImmersiveDestination.Discovery
                                         }
                                     },
                                     onSwipeRight = {
@@ -2840,7 +2850,7 @@ private fun NusaMusicApp(
                                         if (artist.isNotBlank()) {
                                             artistOpenedFromPlayer = true
                                             openDiscoveryArtist(artist)
-                                            artistOverlayOpen = true
+                                            immersiveDestination = ImmersiveDestination.Discovery
                                         }
                                     },
                                     discoveryOpen = artistOverlayOpen,
@@ -2850,7 +2860,7 @@ private fun NusaMusicApp(
                                             else artistPageState.listState
                                         state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < 12
                                     },
-                                    onDiscoveryClose = { artistOverlayOpen = false },
+                                    onDiscoveryClose = { closeDiscovery() },
                                     discoveryContent = { settled ->
                                         val selectedArtist = discoveryArtistName
                                         if (selectedArtist == null) {
@@ -2858,15 +2868,12 @@ private fun NusaMusicApp(
                                                 songs = songs, currentSong = currentSong, isPlaying = isPlaying,
                                                 listState = discoveryListState, isVisible = artistOverlayOpen,
                                                 isSettled = settled,
-                                                onBack = { artistOverlayOpen = false },
+                                                onBack = { closeDiscovery() },
                                                 onArtist = { openDiscoveryArtist(it) },
                                                 onAlbum = { openDiscoveryArtist(it.artist, it.albumKey) },
                                                 onPlay = onPlay,
                                                 onTogglePlay = onTogglePlay,
-                                                onLibrary = {
-                                                    artistOverlayOpen = false
-                                                    libraryOverlayOpen = true
-                                                },
+                                                onLibrary = { openImmersiveLibrary() },
                                                 artwork = { track, tile ->
                                                     ArtworkView(track, maxSizePx = 320, modifier = tile,
                                                         loadAllowed = settled, grainOverlay = false)
@@ -2885,7 +2892,7 @@ private fun NusaMusicApp(
                                             isVisible = artistOverlayOpen,
                                             state = artistPageState,
                                             onBack = {
-                                                if (artistOpenedFromPlayer) artistOverlayOpen = false
+                                                if (artistOpenedFromPlayer) closeDiscovery()
                                                 else discoveryArtistName = null
                                             },
                                             onPlay = onPlay,
@@ -2930,10 +2937,9 @@ private fun NusaMusicApp(
                                             ArtworkView(song, maxSizePx = 160, modifier = coverModifier, grainOverlay = false)
                                         }
                                     },
-                                    onLibraryClose = { libraryOverlayOpen = false },
+                                    onLibraryClose = { closeLibrary() },
                                     onHome = {
-                                        artistOverlayOpen = false
-                                        libraryOverlayOpen = false
+                                        immersiveDestination = ImmersiveDestination.Player
                                     },
                                     libraryContent = { settled, bottomContentPadding ->
                                         ImmersiveMusicLibrary(
@@ -2953,7 +2959,7 @@ private fun NusaMusicApp(
                                             hasMusicAccess = hasMusicAccess,
                                             isScanning = isScanningMusic,
                                             emptyMessage = emptyLibraryMessage,
-                                            onReturnToPlayer = { libraryOverlayOpen = false },
+                                            onReturnToPlayer = { closeLibrary() },
                                             onOpenSettings = { showSettings = true },
                                             onPlay = onPlay,
                                             onPlayNext = onPlayNext,

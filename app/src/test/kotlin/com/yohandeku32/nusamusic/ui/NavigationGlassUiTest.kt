@@ -100,7 +100,7 @@ class NavigationGlassUiTest {
                         libraryOpen = library.value, libraryLightMode = light,
                         discoveryOpen = discovery.value,
                         onDiscoveryClose = { discovery.value = false },
-                        discoveryContent = { Box(Modifier.fillMaxSize().background(Color.Black)) },
+                        discoveryContent = { Box(Modifier.fillMaxSize().background(Color.Black).testTag("discovery-page")) },
                         glassArtworkColor = background.value, liquidGlassEnabled = enabled.value,
                         libraryContent = { _, _ ->
                             Box(Modifier.fillMaxSize().background(if (light) Color.White else Color.Black)
@@ -239,9 +239,15 @@ class NavigationGlassUiTest {
             ((homeBounds.left + castBounds.right) / 2f).value,
             2f
         )
-        home.performClick()
+        compose.runOnIdle { discovery.value = true }
+        settle()
+        compose.onNodeWithTag("discovery-page").assertIsDisplayed()
+        compose.runOnIdle { discovery.value = false }
+        settle()
+        home.performTouchInput { click() }
         settle()
         compose.onNodeWithTag("library-during-swipe").assertIsDisplayed()
+        compose.onNodeWithTag("discovery-page").assertDoesNotExist()
         compose.onNodeWithContentDescription("Home").assertDoesNotExist()
     }
 

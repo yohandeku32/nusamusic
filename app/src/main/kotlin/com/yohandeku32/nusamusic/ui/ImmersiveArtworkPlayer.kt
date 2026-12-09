@@ -27,8 +27,6 @@ import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import com.moriafly.salt.ui.Icon as SaltIcon
@@ -973,10 +971,10 @@ private fun ImmersiveOverlayActionPill(
             if (!showLibraryActions) {
                 Box(Modifier.width(actionWidth).onGloballyPositioned(onLeadingPositioned)) {
                     ImmersiveAction(
-                        lightMode, Icons.Outlined.Home,
+                        lightMode, Lucide.House,
                         immersiveText("Beranda", "Home"),
-                        onLibrary, enabled = actionsEnabled, iconSize = 23.dp, touchSize = actionWidth,
-                        iconTint = ink, liquidMotion = liquidGlassEnabled
+                        onLibrary, enabled = actionsEnabled, iconSize = 25.dp, touchSize = actionWidth,
+                        iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
                     )
                 }
             }
