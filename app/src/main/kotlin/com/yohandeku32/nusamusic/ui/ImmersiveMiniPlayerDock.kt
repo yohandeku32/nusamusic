@@ -20,6 +20,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.ListMusic
+import com.composables.icons.lucide.MessageSquareQuote
 import com.composables.icons.lucide.Music
 import java.util.Locale
 
@@ -39,12 +41,16 @@ internal fun ImmersiveMiniPlayerControls(
     onExpand: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
+    onLyrics: (() -> Unit)?,
+    onQueue: (() -> Unit)?,
+    playbackProgress: (() -> Float)?,
     modifier: Modifier = Modifier
 ) {
     BoxWithConstraints(modifier) {
-        val sidePadding = if (maxWidth >= 220.dp) 20.dp else 12.dp
+        val sidePadding = if (maxWidth >= 220.dp) 14.dp else 10.dp
         val controlsWidth = (maxWidth - sidePadding * 2).coerceAtLeast(0.dp)
         val showTitles = controlsWidth >= 144.dp
+        val showShortcuts = controlsWidth >= 240.dp
         Row(
             Modifier.fillMaxSize().padding(start = sidePadding, end = sidePadding, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -52,13 +58,15 @@ internal fun ImmersiveMiniPlayerControls(
             val expandLabel = dockText("Buka pemutar", "Expand player")
             Row(
                 Modifier.weight(1f).fillMaxHeight()
+                    .miniPlayerProgress(playbackProgress)
+                    .padding(bottom = 4.dp)
                     .clickable(enabled = enabled, role = Role.Button, onClick = onExpand)
                     .semantics { contentDescription = expandLabel },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 Box(
-                    Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))
+                    Modifier.size(if (showShortcuts) 36.dp else 40.dp).clip(RoundedCornerShape(8.dp))
                         .background(ink.copy(alpha = 0.08f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -78,7 +86,7 @@ internal fun ImmersiveMiniPlayerControls(
             if (controlsWidth >= 92.dp) {
                 IconButton(
                     onClick = onPlayPause, enabled = enabled && hasSong,
-                    modifier = Modifier.size(44.dp, 48.dp)
+                    modifier = Modifier.size(40.dp, 48.dp)
                 ) {
                     Icon(
                         if (isPlaying) NusaPlayerIcons.Pause else NusaPlayerIcons.Play,
@@ -90,10 +98,24 @@ internal fun ImmersiveMiniPlayerControls(
             if (controlsWidth >= 136.dp) {
                 IconButton(
                     onClick = onNext, enabled = enabled && hasSong,
-                    modifier = Modifier.size(44.dp, 48.dp)
+                    modifier = Modifier.size(40.dp, 48.dp)
                 ) {
                     Icon(NusaPlayerIcons.Next, dockText("Berikutnya", "Next"),
                         Modifier.size(22.dp), tint = ink.copy(alpha = if (hasSong) 1f else 0.38f))
+                }
+            }
+            if (showShortcuts && onLyrics != null) {
+                IconButton(onClick = onLyrics, enabled = enabled && hasSong,
+                    modifier = Modifier.size(40.dp, 48.dp)) {
+                    Icon(Lucide.MessageSquareQuote, dockText("Lirik", "Lyrics"),
+                        modifier = Modifier.size(19.dp), tint = ink)
+                }
+            }
+            if (showShortcuts && onQueue != null) {
+                IconButton(onClick = onQueue, enabled = enabled && hasSong,
+                    modifier = Modifier.size(40.dp, 48.dp)) {
+                    Icon(Lucide.ListMusic, dockText("Antrean lagu", "Playback queue"),
+                        modifier = Modifier.size(19.dp), tint = ink)
                 }
             }
         }
