@@ -93,6 +93,7 @@ class NavigationGlassUiTest {
                         }) else null,
                         onOpenQueue = if (playbackQueue) ({ queueTaps++ }) else null,
                         onLyrics = { lyrics++ }, onDiscovery = { discoveries++ }, onLibrary = { library.value = true },
+                        onSwipeRight = { discovery.value = true },
                         onHome = { library.value = false }, onLibraryClose = { library.value = false },
                         libraryOpen = library.value, libraryLightMode = light,
                         discoveryOpen = discovery.value,
@@ -269,6 +270,26 @@ class NavigationGlassUiTest {
         compose.onNodeWithContentDescription("Expand player").performClick()
         settle()
         compose.onNodeWithContentDescription("Expand player").assertDoesNotExist()
+    }
+
+    @Test fun horizontalSwipesFromArtworkKeepTheirSeparateDestinations() {
+        player(miniPlayer = true)
+        val player = compose.onNodeWithTag("navigation-preview")
+        player.performTouchInput {
+            swipe(Offset(width * 0.8f, 150f), Offset(width * 0.2f, 150f), durationMillis = 350)
+        }
+        settle()
+        compose.onNodeWithTag("library-during-swipe").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Expand player").performClick()
+        settle()
+
+        player.performTouchInput {
+            swipe(Offset(width * 0.2f, 150f), Offset(width * 0.8f, 150f), durationMillis = 350)
+        }
+        settle()
+        compose.runOnIdle { assertTrue(discovery.value) }
+        compose.onNodeWithTag("library-during-swipe").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Expand player").assertIsDisplayed()
     }
 
     @Test fun fullPlayerShrinksWithTheFingerAndRestoresAfterReversingTheSwipe() {

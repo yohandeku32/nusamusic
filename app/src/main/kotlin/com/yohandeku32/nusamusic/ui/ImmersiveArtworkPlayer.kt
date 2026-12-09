@@ -65,7 +65,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.lerp as lerpDp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,6 +72,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
+
+private enum class ArtworkDrag { Down, Left, Right }
 
 private fun immersiveText(id: String, en: String) =
     if (Locale.getDefault().language.equals("id", true)) id else en
@@ -148,7 +149,8 @@ internal fun ImmersiveArtworkPlayer(
     val dragScope = rememberCoroutineScope()
     var dragActive by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(1f) }
-    var previewingLibrary by remember { mutableStateOf(false) }
+    var openingDrag by remember { mutableStateOf<ArtworkDrag?>(null) }
+    val previewingLibrary = openingDrag == ArtworkDrag.Down || openingDrag == ArtworkDrag.Left
     var restorePlayerJob by remember { mutableStateOf<Job?>(null) }
     val shownProgress: () -> Float = {
         if (dragActive) dragFraction else artistLift.value
@@ -156,7 +158,17 @@ internal fun ImmersiveArtworkPlayer(
     var portalMounted by remember { mutableStateOf(false) }
     var lastOverlayIsLibrary by remember { mutableStateOf(false) }
     val overlayOpen = discoveryOpen || libraryOpen
-    val settledDockBackdrop = dockBackdrop.takeIf { overlayOpen && portalSettled && !dragActive }
+    var dockBlurReady by remember { mutableStateOf(false) }
+    LaunchedEffect(overlayOpen, portalSettled, dragActive, dockBackdrop) {
+        dockBlurReady = false
+        if (overlayOpen && portalSettled && !dragActive && dockBackdrop != null) {
+            // Let the final animation frame present before recording the page for blur.
+            withFrameNanos { }
+            withFrameNanos { }
+            dockBlurReady = true
+        }
+    }
+    val settledDockBackdrop = dockBackdrop.takeIf { dockBlurReady && overlayOpen && portalSettled && !dragActive }
     val detailsOpen = lyricsOpen || queueOpen
     // Make the first overlay frame part of the tap recomposition, instead
     // of waiting for LaunchedEffect to mount the portal a frame later.
@@ -165,11 +177,10 @@ internal fun ImmersiveArtworkPlayer(
     LaunchedEffect(discoveryOpen, libraryOpen) {
         if (overlayOpen) {
             restorePlayerJob?.cancel()
-            val releasedDrag = dragActive && previewingLibrary
+            val releasedDrag = dragActive && openingDrag != null
             if (dragActive) artistLift.snapTo(dragFraction)
             lastOverlayIsLibrary = libraryOpen
             portalMounted = true
-            previewingLibrary = false
             dragActive = false
             portalSettled = false
             // Start the animation immediately. Previously awaiting the next
@@ -182,6 +193,7 @@ internal fun ImmersiveArtworkPlayer(
                     easing = FastOutSlowInEasing
                 )
             )
+            openingDrag = null
             portalSettled = true
         } else {
             portalSettled = false
@@ -203,49 +215,68 @@ internal fun ImmersiveArtworkPlayer(
         }
     }
     val openMinimizedLibrary by rememberUpdatedState(onLibrary)
+    val openArtistFromGesture by rememberUpdatedState(onSwipeRight)
+    val canOpenArtist by rememberUpdatedState(hasSong && artist.isNotBlank())
     val minimizeGesture = if (miniPlayerArtwork != null && !portalVisible && !detailsOpen) {
         Modifier.pointerInput(Unit) {
-            val threshold = 64.dp.toPx()
+            val verticalThreshold = 64.dp.toPx()
+            val horizontalThreshold = 72.dp.toPx()
             awaitEachGesture {
-                val dragTravel = (size.height * 0.40f).coerceIn(180.dp.toPx(), 320.dp.toPx())
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                if (down.position.y > size.height * 0.55f) return@awaitEachGesture
-                var draggingDown = false
+                if (down.position.y > size.height * 0.64f) return@awaitEachGesture
+                val slop = viewConfiguration.touchSlop
+                var direction: ArtworkDrag? = null
                 var commit = false
                 while (true) {
                     val change = awaitPointerEvent(PointerEventPass.Initial).changes
                         .firstOrNull { it.id == down.id } ?: break
                     val distance = change.position - down.position
+                    val absX = kotlin.math.abs(distance.x)
+                    val absY = kotlin.math.abs(distance.y)
+                    if (direction == null && change.pressed && distance.getDistance() > slop) {
+                        direction = when {
+                            distance.y > absX * 1.25f && down.position.y <= size.height * 0.55f -> ArtworkDrag.Down
+                            absX > absY * 1.25f && distance.x < 0f -> ArtworkDrag.Left
+                            absX > absY * 1.25f && canOpenArtist -> ArtworkDrag.Right
+                            else -> break
+                        }
+                        restorePlayerJob?.cancel()
+                        openingDrag = direction
+                        dragActive = true
+                    }
+                    val drag = direction ?: if (change.pressed) continue else break
+                    val travel = when (drag) {
+                        ArtworkDrag.Down -> (size.height * 0.40f).coerceIn(180.dp.toPx(), 320.dp.toPx())
+                        else -> (size.width * 0.62f).coerceAtLeast(145.dp.toPx())
+                    }
+                    val offset = when (drag) {
+                        ArtworkDrag.Down -> distance.y
+                        ArtworkDrag.Left -> -distance.x
+                        ArtworkDrag.Right -> distance.x
+                    }
+                    dragFraction = ((offset - slop) / travel).coerceIn(0f, 1f)
+                    change.consume()
                     if (!change.pressed) {
-                        if (draggingDown) {
-                            dragFraction = ((distance.y - viewConfiguration.touchSlop) / dragTravel)
-                                .coerceIn(0f, 1f)
-                            commit = shouldDismissOverlaySwipe(distance.x, distance.y, threshold)
-                            change.consume()
+                        commit = when (drag) {
+                            ArtworkDrag.Down -> shouldDismissOverlaySwipe(distance.x, distance.y, verticalThreshold)
+                            else -> offset >= horizontalThreshold && offset > absY * 1.35f
                         }
                         break
                     }
-                    if (!draggingDown && distance.getDistance() > viewConfiguration.touchSlop) {
-                        if (distance.y <= kotlin.math.abs(distance.x) * 1.25f) break
-                        restorePlayerJob?.cancel()
-                        draggingDown = true
-                    }
-                    if (draggingDown) {
-                        dragFraction = ((distance.y - viewConfiguration.touchSlop) / dragTravel)
-                            .coerceIn(0f, 1f)
-                        dragActive = true
-                        previewingLibrary = true
-                        change.consume()
-                    }
                 }
                 if (commit) {
-                    openMinimizedLibrary()
-                } else if (draggingDown) {
+                    if (direction == ArtworkDrag.Right) openArtistFromGesture()
+                    else openMinimizedLibrary()
+                }
+                if (direction != null) {
+                    // Cancelled or rejected gestures spring back from the release point.
+                    // A successful open cancels this fallback before it changes geometry.
                     restorePlayerJob = dragScope.launch {
+                        if (commit) delay(80L)
                         artistLift.snapTo(dragFraction)
                         dragActive = false
                         artistLift.animateTo(0f, settleMiniPlayer)
-                        previewingLibrary = false
+                        openingDrag = null
                     }
                 }
             }
@@ -356,14 +387,24 @@ internal fun ImmersiveArtworkPlayer(
         val heroHeight by animateDpAsState(requestedHero, tween(220), label = "immersiveHeroHeight")
         val isCollapsing = miniPlayerArtwork != null && (portalVisible || previewingLibrary)
         val minimizeMotion = Modifier.graphicsLayer {
-            val progress = if (isCollapsing) shownProgress().coerceIn(0f, 1f) else 0f
-            val scale = 1f - progress * 0.22f
+            val progress = shownProgress().coerceIn(0f, 1f)
+            val artistSwipe = openingDrag == ArtworkDrag.Right
+            val closingProgress = if (isCollapsing) progress else 0f
+            val downProgress = if (artistSwipe) 0f else closingProgress
+            val scale = 1f - downProgress * 0.22f - (if (artistSwipe) progress * 0.04f else 0f)
             scaleX = scale
             scaleY = scale
-            translationY = size.height * 0.28f * progress
-            alpha = 1f - progress * progress
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp * progress)
-            clip = progress > 0f
+            translationX = when (openingDrag) {
+                ArtworkDrag.Right -> size.width * progress * 0.08f
+                ArtworkDrag.Left -> -size.width * downProgress * 0.08f
+                else -> 0f
+            }
+            translationY = size.height * 0.28f * downProgress
+            val fade = if (artistSwipe) ((closingProgress - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                else closingProgress
+            alpha = 1f - fade * fade
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp * downProgress)
+            clip = downProgress > 0f
         }
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().then(minimizeMotion)) {
@@ -373,7 +414,7 @@ internal fun ImmersiveArtworkPlayer(
                 )
                 // The artwork owns both horizontal gestures. The seek bar and
                 // playback controls are layered above this touch surface.
-                if (!portalVisible && !detailsOpen) {
+                if (miniPlayerArtwork == null && !portalVisible && !detailsOpen) {
                     val openLibrary by androidx.compose.runtime.rememberUpdatedState(onLibrary)
                     val openArtist by rememberUpdatedState(onSwipeRight)
                     Box(Modifier.matchParentSize().pointerInput(Unit) {
@@ -664,11 +705,11 @@ internal fun ImmersiveArtworkPlayer(
                 onSwipeCancelled = {
                     val releasedAt = dragFraction
                     dragScope.launch {
+                        portalSettled = false
                         artistLift.snapTo(releasedAt)
                         dragActive = false
-                        artistLift.animateTo(
-                            1f, animationSpec = settleMiniPlayer
-                        )
+                        artistLift.animateTo(1f, settleMiniPlayer)
+                        portalSettled = true
                     }
                 },
                 canSwipeDown = {
@@ -713,80 +754,94 @@ internal fun ImmersiveArtworkPlayer(
 
         val pill = navigationPillBounds
         val root = playerBounds
-        if (pill != null && root != null) PlayerNavigationScaleHost(density, overlayDensity, shownProgress) {
-            val navigationDensity = LocalDensity.current
-            val reveal = if (miniPlayerArtwork != null) shownProgress().coerceIn(0f, 1f) else 0f
-            val startWidth = with(navigationDensity) { pill.width.toDp() }
-            val leftInset = contentInsets.getLeft(navigationDensity, LocalLayoutDirection.current)
-            val rightInset = contentInsets.getRight(navigationDensity, LocalLayoutDirection.current)
-            val bottomScreenInset = contentInsets.getBottom(navigationDensity)
-            val compactWidth = with(navigationDensity) {
-                (root.width - leftInset - rightInset).toDp() - 48.dp
-            }.coerceIn(0.dp, 560.dp)
-            val height = lerpDp(56.dp, ImmersiveMiniDockHeight, reveal)
-            val width = lerpDp(startWidth, compactWidth, reveal)
-            val center = pill.center.x + ((root.center.x + (leftInset - rightInset) / 2f) - pill.center.x) * reveal
-            val startY = pill.center.y - with(navigationDensity) { 28.dp.toPx() }
-            val endY = root.bottom - bottomScreenInset -
-                with(navigationDensity) { (ImmersiveMiniDockHeight + 10.dp).toPx() }
-            val miniEnabled = overlayOpen && reveal >= 0.85f
-            val playerLight = if (lightMode) 1f else 0f
-            val libraryLight = if (libraryLightMode) 1f else 0f
-            val navigationLight = when {
-                miniPlayerArtwork != null -> playerLight + (1f - playerLight) * reveal
-                presentingLibrary && portalVisible -> libraryLight
-                else -> playerLight
+        if (pill != null && root != null) {
+            val usesDock = miniPlayerArtwork != null
+            val showFullNavigation by remember(usesDock) {
+                derivedStateOf { !usesDock || shownProgress() < 0.97f }
             }
-            val navigationInk = lerp(Color.White, Color(0xFF171A20), navigationLight)
-            val miniPlayer: (@Composable (Modifier) -> Unit)? = if (miniPlayerArtwork != null) {
-                { slotModifier ->
-                    ImmersiveMiniPlayerControls(
-                        title, artist, miniPlayerArtwork, hasSong, isPlaying,
-                        Color.White, miniEnabled, onHome, onPlayPause, onNext,
-                        onLyrics = onLyrics.takeIf { lyricsEnabled },
-                        onQueue = onOpenQueue?.let { openQueue ->
-                            {
-                                onHome()
-                                openQueue()
+            if (showFullNavigation) {
+                val fullActionsEnabled = !usesDock || (!portalVisible && openingDrag == null)
+                val fullNavLight = if (presentingLibrary && portalVisible && !usesDock) libraryLightMode else lightMode
+                ImmersiveOverlayActionPill(
+                    modifier = Modifier.absoluteOffset {
+                        IntOffset((pill.left - root.left).roundToInt(), (pill.top - root.top).roundToInt())
+                    }.size(with(density) { pill.width.toDp() }, 56.dp).graphicsLayer {
+                        if (usesDock) alpha = (1f - shownProgress() * 2.2f).coerceIn(0f, 1f)
+                    },
+                    showLibraryActions = !usesDock,
+                    showBackground = usesDock || portalVisible,
+                    actionsEnabled = fullActionsEnabled,
+                    lightMode = fullNavLight,
+                    lyricsEnabled = lyricsEnabled,
+                    lyricsOpen = lyricsOpen,
+                    queueOpen = queueOpen,
+                    libraryOpen = libraryOpen,
+                    discoveryOpen = discoveryOpen,
+                    liquidGlassEnabled = liquidGlassEnabled,
+                    hasSong = hasSong,
+                    onLeadingPositioned = { coordinates ->
+                        val bounds = coordinates.boundsInRoot()
+                        if (!portalVisible && openingDrag == null && leadingButtonBounds != bounds) leadingButtonBounds = bounds
+                    },
+                    onDiscovery = onDiscovery,
+                    onLyrics = onLyrics,
+                    onOpenQueue = onOpenQueue,
+                    castButton = castButton,
+                    onLibrary = onLibrary,
+                    onHome = onHome,
+                    onSettings = onSettings
+                )
+            }
+            if (miniPlayerArtwork != null && (portalVisible || previewingLibrary)) {
+                CompositionLocalProvider(LocalDensity provides overlayDensity) {
+                    val leftInset = contentInsets.getLeft(overlayDensity, layoutDirection)
+                    val rightInset = contentInsets.getRight(overlayDensity, layoutDirection)
+                    val bottomInsetPx = contentInsets.getBottom(overlayDensity)
+                    val width = with(overlayDensity) {
+                        ((root.width - leftInset - rightInset).toDp() - 48.dp).coerceIn(0.dp, 560.dp)
+                    }
+                    val finalLeft = ((root.width + leftInset - rightInset - with(overlayDensity) { width.toPx() }) / 2f)
+                    val finalTop = root.height - bottomInsetPx -
+                        with(overlayDensity) { (ImmersiveMiniDockHeight + 10.dp).toPx() }
+                    val dockPosition = IntOffset(finalLeft.roundToInt(), finalTop.roundToInt())
+                    val enabled by remember(overlayOpen) {
+                        derivedStateOf { overlayOpen && shownProgress() >= 0.85f }
+                    }
+                    Box(
+                        Modifier.absoluteOffset { dockPosition }
+                            .size(width, ImmersiveMiniDockHeight)
+                            .graphicsLayer {
+                                val progress = shownProgress().coerceIn(0f, 1f)
+                                // Only the compositor layer follows the finger. The mini player
+                                // stays measured at screen density and its final dimensions.
+                                alpha = ((progress - 0.16f) / 0.84f).coerceIn(0f, 1f)
+                                translationX = (pill.center.x - root.left - dockPosition.x - size.width / 2f) * (1f - progress)
+                                translationY = (pill.center.y - root.top - dockPosition.y - size.height / 2f) * (1f - progress)
+                                scaleX = 1f - (1f - (pill.width / size.width.coerceAtLeast(1f)).coerceIn(0.35f, 1f)) * (1f - progress)
+                                scaleY = 0.875f + 0.125f * progress
                             }
-                        },
-                        playbackProgress = miniPlayerProgress,
-                        modifier = slotModifier
-                    )
+                    ) {
+                        MiniPlayerSurface(settledDockBackdrop, dockPosition, Modifier.matchParentSize())
+                        ImmersiveMiniPlayerControls(
+                            title, artist, miniPlayerArtwork, hasSong, isPlaying,
+                            Color.White, enabled, onHome, onPlayPause, onNext,
+                            onLyrics = onLyrics.takeIf { lyricsEnabled },
+                            onQueue = onOpenQueue?.let { openQueue ->
+                                {
+                                    onHome()
+                                    openQueue()
+                                }
+                            },
+                            playbackProgress = miniPlayerProgress,
+                            modifier = Modifier.matchParentSize().graphicsLayer {
+                                alpha = FastOutSlowInEasing.transform(
+                                    ((shownProgress() - 0.28f) / 0.50f).coerceIn(0f, 1f)
+                                )
+                            }
+                        )
+                    }
                 }
-            } else null
-            ImmersiveOverlayActionPill(
-                anchorX = center - root.left - with(navigationDensity) { width.toPx() / 2f },
-                anchorY = startY + (endY - startY) * reveal - root.top,
-                fullWidth = width,
-                miniPlayerWidth = compactWidth,
-                height = height,
-                miniReveal = reveal,
-                glassOpacity = if (miniPlayerArtwork != null) reveal else if (portalVisible) 1f else 0f,
-                miniEnabled = miniEnabled,
-                miniPlayer = miniPlayer,
-                miniPlayerBackdrop = settledDockBackdrop,
-                lightFraction = navigationLight,
-                ink = navigationInk,
-                lyricsEnabled = lyricsEnabled,
-                lyricsOpen = lyricsOpen,
-                queueOpen = queueOpen,
-                libraryOpen = libraryOpen,
-                discoveryOpen = discoveryOpen,
-                liquidGlassEnabled = liquidGlassEnabled,
-                hasSong = hasSong,
-                onLeadingPositioned = { coordinates ->
-                    val bounds = coordinates.boundsInRoot()
-                    if (!portalVisible && reveal == 0f && leadingButtonBounds != bounds) leadingButtonBounds = bounds
-                },
-                onDiscovery = onDiscovery,
-                onLyrics = onLyrics,
-                onOpenQueue = onOpenQueue,
-                castButton = castButton,
-                onLibrary = onLibrary,
-                onHome = onHome,
-                onSettings = onSettings
-            )
+            }
         }
     }
 }
@@ -813,18 +868,11 @@ private fun LyricsHeaderCredit(label: String, names: String, fontSize: androidx.
 
 @Composable
 private fun ImmersiveOverlayActionPill(
-    anchorX: Float,
-    anchorY: Float,
-    fullWidth: Dp,
-    miniPlayerWidth: Dp,
-    height: Dp,
-    miniReveal: Float,
-    glassOpacity: Float,
-    miniEnabled: Boolean,
-    miniPlayer: (@Composable (Modifier) -> Unit)?,
-    miniPlayerBackdrop: GraphicsLayer?,
-    lightFraction: Float,
-    ink: Color,
+    modifier: Modifier,
+    showLibraryActions: Boolean,
+    showBackground: Boolean,
+    actionsEnabled: Boolean,
+    lightMode: Boolean,
     lyricsEnabled: Boolean,
     lyricsOpen: Boolean,
     queueOpen: Boolean,
@@ -841,150 +889,82 @@ private fun ImmersiveOverlayActionPill(
     onHome: () -> Unit,
     onSettings: () -> Unit
 ) {
-    val lightMode = lightFraction > 0.5f
-    val miniActionSize = 48.dp
-    val actionWidth = lerpDp(50.dp, miniActionSize, miniReveal)
-    val lyricsVisibility = (1f - miniReveal * 2.5f).coerceIn(0f, 1f)
-    val secondActionWidth = if (lyricsEnabled || onOpenQueue != null) 50.dp * lyricsVisibility else 0.dp
-    val libraryActionVisibility = if (miniPlayer == null) 1f else 0f
-    val libraryActionWidth = actionWidth * libraryActionVisibility
-    val discoverVisibility = if (miniPlayer != null) 1f - miniReveal else 1f
-    val leadingWidth = if (onOpenQueue == null || lyricsEnabled) actionWidth * discoverVisibility else 0.dp
-    val castWidth = if (castButton != null) 50.dp * lyricsVisibility else 0.dp
-    val miniWidth = ((fullWidth - leadingWidth - libraryActionWidth * 2 - secondActionWidth - castWidth)
-        .coerceAtLeast(0.dp) * miniReveal)
-    val position = IntOffset(anchorX.roundToInt(), anchorY.roundToInt())
-    Box(Modifier.absoluteOffset { position }.size(fullWidth, height).clipToBounds()) {
-        if (glassOpacity > 0f) {
-            val surface = Modifier.matchParentSize().graphicsLayer { alpha = glassOpacity }
-            if (miniPlayer != null) {
-                MiniPlayerSurface(miniPlayerBackdrop, position, surface)
+    val ink = if (lightMode) Color(0xFF171A20) else Color.White
+    val actionWidth = 50.dp
+    Box(modifier.clipToBounds()) {
+        if (showBackground) {
+            val surface = if (showLibraryActions) {
+                Modifier.matchParentSize().navigationGlassSurface(if (lightMode) 1f else 0f)
             } else {
-                Box(surface.navigationGlassSurface(lightFraction))
+                Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 3.dp)
+                    .height(48.dp).immersiveGlassPill()
             }
+            Box(surface)
         }
-        if (miniPlayer != null && lyricsVisibility > 0f) {
-            Box(
-                Modifier.align(Alignment.Center)
-                    .fillMaxWidth()
-                    .padding(horizontal = 3.dp)
-                    .height(48.dp)
-                    .graphicsLayer { alpha = lyricsVisibility }
-                    .immersiveGlassPill()
-            )
-        }
-        Row(
-            Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            val sharedMiniNavigation = miniPlayer != null && miniReveal > 0f
-            val returningFromDiscover = discoveryOpen && !sharedMiniNavigation
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (miniPlayer != null && miniWidth > 0.dp) {
-                    Box(Modifier.width(miniWidth).fillMaxHeight().clipToBounds()) {
-                        // Keep the dock measured at its final width as its opening is revealed.
-                        // Text and playback buttons retain their positions as the shell expands.
-                        miniPlayer(
-                            Modifier.wrapContentWidth(Alignment.Start, unbounded = true)
-                                .width(miniPlayerWidth)
-                                .fillMaxHeight()
-                                .graphicsLayer {
-                                    alpha = FastOutSlowInEasing.transform(
-                                        ((miniReveal - 0.28f) / 0.50f).coerceIn(0f, 1f)
-                                    )
-                                    translationY = 5.dp.toPx() * (1f - miniReveal)
-                                }
+        Row(Modifier.fillMaxSize(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
+            if (onOpenQueue == null || lyricsEnabled) {
+                Box(Modifier.width(actionWidth).clipToBounds().onGloballyPositioned(onLeadingPositioned)) {
+                    if (onOpenQueue != null) {
+                        ImmersiveAction(
+                            lightMode, Lucide.MessageSquareQuote,
+                            if (lyricsOpen) immersiveText("Tutup lirik", "Close lyrics")
+                            else immersiveText("Buka lirik", "Open lyrics"),
+                            onLyrics, enabled = hasSong && actionsEnabled, active = lyricsOpen,
+                            iconSize = 23.dp, touchSize = actionWidth, iconTint = ink,
+                            liquidMotion = liquidGlassEnabled, saltIcon = true
                         )
-                    }
-                }
-                if (leadingWidth > 0.dp) {
-                    Box(Modifier.width(leadingWidth).clipToBounds()
-                        .onGloballyPositioned(onLeadingPositioned)
-                        .graphicsLayer { alpha = discoverVisibility }) {
-                        if (onOpenQueue != null) {
-                            ImmersiveAction(
-                                lightMode, Lucide.MessageSquareQuote,
-                                if (lyricsOpen) immersiveText("Tutup lirik", "Close lyrics")
-                                else immersiveText("Buka lirik", "Open lyrics"),
-                                onLyrics, enabled = hasSong && miniReveal == 0f,
-                                active = lyricsOpen, iconSize = 23.dp, touchSize = actionWidth,
-                                iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
-                            )
-                        } else ImmersiveAction(
+                    } else {
+                        ImmersiveAction(
                             lightMode,
-                            if (returningFromDiscover) SaltIcons.ArrowBack else NusaNavigationIcons.Discover,
-                            if (returningFromDiscover) immersiveText("Kembali ke pemutar", "Back to Now Playing")
+                            if (discoveryOpen) SaltIcons.ArrowBack else NusaNavigationIcons.Discover,
+                            if (discoveryOpen) immersiveText("Kembali ke pemutar", "Back to Now Playing")
                             else immersiveText("Jelajahi", "Discover"),
-                            if (returningFromDiscover) onHome else onDiscovery,
-                            enabled = discoverVisibility == 1f,
-                            iconSize = if (returningFromDiscover) 23.dp else 25.dp,
-                            touchSize = actionWidth,
-                            iconTint = ink, liquidMotion = liquidGlassEnabled,
+                            if (discoveryOpen) onHome else onDiscovery,
+                            enabled = actionsEnabled, iconSize = if (discoveryOpen) 23.dp else 25.dp,
+                            touchSize = actionWidth, iconTint = ink, liquidMotion = liquidGlassEnabled,
                             inactiveAlpha = 1f, saltIcon = true
                         )
                     }
                 }
             }
-            if (secondActionWidth > 0.dp) {
-                Box(Modifier.width(secondActionWidth).clipToBounds().graphicsLayer { alpha = lyricsVisibility }) {
-                    if (onOpenQueue != null) {
-                        ImmersiveAction(
-                            lightMode, Lucide.ListMusic,
-                            if (queueOpen) immersiveText("Tutup antrean lagu", "Close playback queue")
-                            else immersiveText("Antrean lagu", "Playback queue"),
-                            onOpenQueue, enabled = miniReveal == 0f, active = queueOpen, iconSize = 23.dp,
-                            iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
-                        )
-                    } else {
-                        ImmersiveAction(
-                            lightMode, Lucide.MessageSquareText,
-                            if (lyricsOpen) immersiveText("Tutup lirik", "Close lyrics")
-                            else immersiveText("Buka lirik", "Open lyrics"),
-                            onLyrics, enabled = hasSong && miniReveal == 0f, active = lyricsOpen, iconSize = 23.dp,
-                            iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
-                        )
-                    }
-                }
+            if (onOpenQueue != null) {
+                ImmersiveAction(
+                    lightMode, Lucide.ListMusic,
+                    if (queueOpen) immersiveText("Tutup antrean lagu", "Close playback queue")
+                    else immersiveText("Antrean lagu", "Playback queue"),
+                    onOpenQueue, enabled = actionsEnabled, active = queueOpen, iconSize = 23.dp,
+                    touchSize = actionWidth, iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
+                )
+            } else if (lyricsEnabled) {
+                ImmersiveAction(
+                    lightMode, Lucide.MessageSquareText,
+                    if (lyricsOpen) immersiveText("Tutup lirik", "Close lyrics")
+                    else immersiveText("Buka lirik", "Open lyrics"),
+                    onLyrics, enabled = hasSong && actionsEnabled, active = lyricsOpen, iconSize = 23.dp,
+                    touchSize = actionWidth, iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
+                )
             }
-            if (castButton != null && castWidth > 0.dp) {
-                Box(Modifier.width(castWidth).height(50.dp).clipToBounds()
-                    .graphicsLayer { alpha = lyricsVisibility }) {
-                    castButton(Modifier.fillMaxSize(), ink)
-                }
+            if (castButton != null) {
+                Box(Modifier.size(actionWidth)) { castButton(Modifier.fillMaxSize(), ink) }
             }
-            if (libraryActionWidth > 0.dp) {
-                Box(Modifier.width(libraryActionWidth).clipToBounds().graphicsLayer { alpha = libraryActionVisibility }) {
-                    val returningFromLibrary = libraryOpen && !sharedMiniNavigation
-                    Crossfade(
-                        targetState = returningFromLibrary,
-                        animationSpec = tween(95),
-                        label = "navigationLibraryHomeGlyph"
-                    ) { showingLibraryHome ->
-                        ImmersiveAction(
-                            lightMode,
-                            if (showingLibraryHome) SaltIcons.ArrowBack else NusaNavigationIcons.Library,
-                            if (showingLibraryHome) immersiveText("Kembali ke pemutar", "Back to Now Playing")
-                            else immersiveText("Perpustakaan", "Library"),
-                            if (showingLibraryHome) onHome else onLibrary,
-                            active = sharedMiniNavigation && libraryOpen,
-                            enabled = showingLibraryHome == returningFromLibrary && libraryActionVisibility == 1f,
-                            iconSize = 23.dp, touchSize = actionWidth,
-                            iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
-                        )
-                    }
-                }
-            }
-            if (libraryActionWidth > 0.dp) {
-                Box(Modifier.width(libraryActionWidth).clipToBounds().graphicsLayer { alpha = libraryActionVisibility }) {
+            if (showLibraryActions) {
+                Crossfade(libraryOpen, animationSpec = tween(95), label = "navigationLibraryHomeGlyph") { returning ->
                     ImmersiveAction(
-                        lightMode, Lucide.Settings,
-                        immersiveText("Pengaturan", "Settings"),
-                        onSettings, enabled = libraryActionVisibility == 1f,
-                        iconSize = 23.dp, touchSize = actionWidth,
+                        lightMode,
+                        if (returning) SaltIcons.ArrowBack else NusaNavigationIcons.Library,
+                        if (returning) immersiveText("Kembali ke pemutar", "Back to Now Playing")
+                        else immersiveText("Perpustakaan", "Library"),
+                        if (returning) onHome else onLibrary,
+                        enabled = returning == libraryOpen, iconSize = 23.dp, touchSize = actionWidth,
                         iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
                     )
                 }
+                ImmersiveAction(
+                    lightMode, Lucide.Settings,
+                    immersiveText("Pengaturan", "Settings"), onSettings,
+                    enabled = true, iconSize = 23.dp, touchSize = actionWidth,
+                    iconTint = ink, liquidMotion = liquidGlassEnabled, saltIcon = true
+                )
             }
         }
     }

@@ -40,23 +40,3 @@ internal fun PlayerScaleHost(scale: Float, content: @Composable () -> Unit) {
 @Composable
 internal fun currentPlayerScale(): Float =
     LocalPlayerBaseDensity.current?.let { LocalDensity.current.density / it.density } ?: 1f
-
-/** Shared navigation returns to screen density as a full-screen page opens. */
-@Composable
-internal fun PlayerNavigationScaleHost(
-    playerDensity: Density,
-    screenDensity: Density,
-    reveal: () -> Float,
-    content: @Composable () -> Unit
-) {
-    if (playerDensity == screenDensity) {
-        content()
-        return
-    }
-    val progress = reveal().coerceIn(0f, 1f)
-    val density = remember(playerDensity, screenDensity, progress) {
-        Density(playerDensity.density + (screenDensity.density - playerDensity.density) * progress,
-            screenDensity.fontScale)
-    }
-    CompositionLocalProvider(LocalDensity provides density, content = content)
-}

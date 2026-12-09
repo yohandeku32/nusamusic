@@ -2943,7 +2943,9 @@ private fun NusaMusicApp(
                                             currentSong = currentSong,
                                             isPlaying = isPlaying,
                                             isVisible = libraryOverlayOpen && settled,
-                                            loadArtwork = true,
+                                            // Existing cached covers can render immediately during the swipe.
+                                            // Defer new thumbnail decoding until the dock has settled.
+                                            loadArtwork = settled,
                                             animatedAlbumArtworkEnabled = animatedArtworkEnabled,
                                             albumArtwork = { song, cover ->
                                                 ArtworkView(song, maxSizePx = 512, modifier = cover, grainOverlay = false)
