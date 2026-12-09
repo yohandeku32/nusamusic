@@ -1,5 +1,9 @@
 package com.yohandeku32.nusamusic.ui
 
+import android.graphics.RenderEffect
+import android.graphics.RuntimeShader
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -9,10 +13,18 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,7 +52,7 @@ internal fun ImmersiveQueuePanel(
     val listState = rememberLazyListState()
     val rowShape = RoundedCornerShape(12.dp)
     LazyColumn(
-        modifier = modifier,
+        modifier = modifier.queueBottomEdge { queue.upcoming.isNotEmpty() && listState.canScrollForward },
         state = listState,
         contentPadding = PaddingValues(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -81,6 +93,78 @@ internal fun ImmersiveQueuePanel(
                 ) { artwork(track, it) }
             }
         }
+    }
+}
+
+@Composable
+private fun Modifier.queueBottomEdge(enabled: () -> Boolean): Modifier {
+    val hardwareAccelerated = LocalView.current.isHardwareAccelerated
+    val blur = remember(hardwareAccelerated) {
+        if (hardwareAccelerated && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { QueueEdgeBlur() }.getOrNull()
+        } else null
+    }
+
+    // The effect sees only the queue viewport; the artwork backdrop and player controls
+    // are drawn in separate layers. Skip the effect when the final song is reachable.
+    return if (blur != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        graphicsLayer {
+            clip = true
+            val bandHeight = 48.dp.toPx().coerceAtMost(size.height * 0.18f)
+            renderEffect = if (bandHeight > 0f && enabled()) {
+                blur.effect(size.height - bandHeight, bandHeight, 4.dp.toPx())
+            } else null
+        }
+    } else {
+        graphicsLayer {
+            compositingStrategy = if (enabled()) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+        }.drawWithCache {
+            val height = size.height.coerceAtLeast(1f)
+            val bandHeight = 48.dp.toPx().coerceAtMost(height * 0.18f)
+            val mask = Brush.verticalGradient(
+                colors = listOf(Color.White, Color.Transparent),
+                startY = height - bandHeight,
+                endY = height
+            )
+            onDrawWithContent {
+                drawContent()
+                if (enabled()) drawRect(mask, blendMode = BlendMode.DstIn)
+            }
+        }
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private class QueueEdgeBlur {
+    // A weighted 3x3 kernel samples only the feathered band. The rest of the
+    // viewport takes one sample, even while the list is scrolling.
+    private val shader = RuntimeShader("""
+        uniform shader queueContent;
+        uniform float edgeStart;
+        uniform float edgeHeight;
+        uniform float maxRadius;
+
+        half4 main(float2 p) {
+            half4 center = queueContent.eval(p);
+            if (p.y <= edgeStart) return center;
+            float progress = clamp((p.y - edgeStart) / edgeHeight, 0.0, 1.0);
+            float radius = maxRadius * progress;
+            float2 x = float2(radius, 0.0);
+            float2 y = float2(0.0, radius);
+            half4 sides = queueContent.eval(p + x) + queueContent.eval(p - x)
+                        + queueContent.eval(p + y) + queueContent.eval(p - y);
+            half4 corners = queueContent.eval(p + x + y) + queueContent.eval(p + x - y)
+                          + queueContent.eval(p - x + y) + queueContent.eval(p - x - y);
+            return (center * 0.25 + sides * 0.125 + corners * 0.0625)
+                 * half(1.0 - smoothstep(0.0, 1.0, progress));
+        }
+    """.trimIndent())
+
+    fun effect(edgeStart: Float, edgeHeight: Float, radius: Float): androidx.compose.ui.graphics.RenderEffect {
+        shader.setFloatUniform("edgeStart", edgeStart)
+        shader.setFloatUniform("edgeHeight", edgeHeight)
+        shader.setFloatUniform("maxRadius", radius)
+        return RenderEffect.createRuntimeShaderEffect(shader, "queueContent").asComposeRenderEffect()
     }
 }
 
