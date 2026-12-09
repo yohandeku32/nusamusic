@@ -8,8 +8,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -18,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -33,8 +32,11 @@ import com.composables.icons.lucide.Shuffle
 import com.yohandeku32.nusamusic.data.AppleMusicAlbumInfo
 import com.yohandeku32.nusamusic.data.AppleMusicAlbumInfoLoader
 import com.yohandeku32.nusamusic.data.AppleMusicAnimatedArtworkLoader
+import com.yohandeku32.nusamusic.data.AudioCodecLoader
 import com.yohandeku32.nusamusic.model.Song
 import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 private val albumBackground = Color(0xFF141518)
 private val albumPanel = Color(0xFF26282E)
@@ -78,6 +80,22 @@ internal fun ImmersiveAlbumPage(
         }
     }
 
+    val context = LocalContext.current
+    val trackUris = remember(tracks) { tracks.map(Song::uri).toHashSet() }
+    LaunchedEffect(visible, listState, trackUris, context) {
+        if (!visible) return@LaunchedEffect
+        snapshotFlow {
+            if (listState.isScrollInProgress) emptyList()
+            else listState.layoutInfo.visibleItemsInfo.mapNotNull { item ->
+                (item.key as? String)?.takeIf { it in trackUris }
+            }
+        }.collectLatest { visibleUris ->
+            if (visibleUris.isEmpty()) return@collectLatest
+            delay(220L)
+            visibleUris.forEach { uri -> AudioCodecLoader.requestHiResBadgeOnce(context, uri) }
+        }
+    }
+
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     BackHandler(enabled = visible, onBack = onBack)
     val uriHandler = LocalUriHandler.current
@@ -103,8 +121,7 @@ internal fun ImmersiveAlbumPage(
                     metadata = metadata,
                     motionUrls = if (visible && lifecycle.isAtLeast(Lifecycle.State.STARTED)) {
                         motionUrls
-                    } else emptyList(),
-                    onBack = onBack
+                    } else emptyList()
                 ) { coverArtwork(coverSong, it) }
             }
             item(key = "album-actions") {
@@ -148,7 +165,7 @@ internal fun ImmersiveAlbumPage(
             }
             items(tracks, key = { it.uri }) { track ->
                 ArtistMusicRow(
-                    track, currentSong, track.artist, artwork, showDuration = true
+                    track, currentSong, track.artist, artwork, showDuration = true, showHiRes = true
                 ) { onPlay(track, tracks) }
             }
             val copyright = info?.copyright
@@ -209,7 +226,6 @@ private fun AlbumHeader(
     artist: String,
     metadata: String,
     motionUrls: List<String>,
-    onBack: () -> Unit,
     artwork: @Composable (Modifier) -> Unit
 ) {
     var motionIndex by remember(motionUrls) { mutableIntStateOf(0) }
@@ -256,14 +272,6 @@ private fun AlbumHeader(
             Spacer(Modifier.height(7.dp))
             Text(metadata, color = albumMuted, fontSize = 12.sp, lineHeight = 16.sp,
                 textAlign = TextAlign.Center)
-        }
-        IconButton(
-            onClick = onBack,
-            modifier = Modifier.align(Alignment.TopStart).safeDrawingPadding()
-                .padding(start = 10.dp, top = 8.dp)
-                .background(albumBackground.copy(alpha = 0.82f), RoundedCornerShape(14.dp))
-        ) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, albumText("Kembali", "Back"), tint = albumInk)
         }
     }
 }

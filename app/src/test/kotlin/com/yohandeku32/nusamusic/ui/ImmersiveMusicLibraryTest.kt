@@ -80,6 +80,8 @@ class ImmersiveMusicLibraryTest {
                 Box(modifier.background(Color(0xFF84644B))
                     .testTag(if (loadAllowed) "artwork-ready" else "artwork-paused"))
             },
+            albumArtwork = { _, modifier -> Box(modifier.background(Color(0xFF84644B))) },
+            animatedAlbumArtworkEnabled = false,
             bottomContentPadding = bottom, modifier = Modifier.testTag("library-test")
         )
     }
@@ -272,8 +274,9 @@ class ImmersiveMusicLibraryTest {
         menu()
         compose.onNodeWithText("View album").performClick()
         compose.onNodeWithText("Album 1").assertIsDisplayed()
-        compose.onNodeWithText("1 song").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("1 track", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").assertDoesNotExist()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         assertEquals(0, returns)
         menu()
         compose.onNodeWithText("View artist").performClick()
