@@ -36,6 +36,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yohandeku32.nusamusic.R
@@ -559,28 +560,27 @@ internal fun ArtistMusicRow(
                 color = artistInk,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 fontSize = 14.5.sp, maxLines = 1,
+                lineHeight = if (showDuration) 18.sp else TextUnit.Unspecified,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    detail.ifBlank { artistText("Lagu lokal", "Local track") },
-                    color = artistMuted, fontSize = 12.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (showHiRes && AudioCodecLoader.isHiResCached(song.uri)) {
-                    Spacer(Modifier.width(8.dp))
-                    Image(
-                        painter = painterResource(R.drawable.hi_res_audio_logo),
-                        contentDescription = "Hi-Res Audio",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
+            Spacer(Modifier.height(if (showDuration) 1.dp else 4.dp))
+            Text(
+                detail.ifBlank { artistText("Lagu lokal", "Local track") },
+                color = artistMuted, fontSize = 12.sp,
+                lineHeight = if (showDuration) 15.sp else TextUnit.Unspecified,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
         }
         if (showDuration) {
+            if (showHiRes && AudioCodecLoader.isHiResCached(song.uri)) {
+                Image(
+                    painter = painterResource(R.drawable.hi_res_audio_logo),
+                    contentDescription = "Hi-Res Audio",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+            }
             Text(
                 android.text.format.DateUtils.formatElapsedTime((song.durationMs / 1_000L).coerceAtLeast(0L)),
                 color = artistMuted,
