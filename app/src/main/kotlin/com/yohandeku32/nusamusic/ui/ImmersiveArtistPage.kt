@@ -32,11 +32,13 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yohandeku32.nusamusic.R
 import com.yohandeku32.nusamusic.data.AppleArtistPortraitLoader
 import com.yohandeku32.nusamusic.data.ArtistAlbum
 import com.yohandeku32.nusamusic.data.ArtistLibrary
@@ -44,6 +46,7 @@ import com.yohandeku32.nusamusic.data.ArtistLogo
 import com.yohandeku32.nusamusic.data.ImmersiveArtworkCache
 import com.yohandeku32.nusamusic.data.ArtistLogoLoader
 import com.yohandeku32.nusamusic.data.ArtistNameUtils
+import com.yohandeku32.nusamusic.data.AudioCodecLoader
 import com.yohandeku32.nusamusic.data.PlaybackHistory
 import com.yohandeku32.nusamusic.model.Song
 import java.util.Locale
@@ -528,6 +531,7 @@ internal fun ArtistMusicRow(
     detail: String,
     artwork: @Composable (Song, Modifier) -> Unit,
     showDuration: Boolean = false,
+    showHiRes: Boolean = false,
     onClick: () -> Unit
 ) {
     val selected = song.uri == currentSong?.uri
@@ -558,11 +562,23 @@ internal fun ArtistMusicRow(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(4.dp))
-            Text(
-                detail.ifBlank { artistText("Lagu lokal", "Local track") },
-                color = artistMuted, fontSize = 12.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    detail.ifBlank { artistText("Lagu lokal", "Local track") },
+                    color = artistMuted, fontSize = 12.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (showHiRes && AudioCodecLoader.isHiResCached(song.uri)) {
+                    Spacer(Modifier.width(8.dp))
+                    Image(
+                        painter = painterResource(R.drawable.hi_res_audio_logo),
+                        contentDescription = "Hi-Res Audio",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
         if (showDuration) {
             Text(
