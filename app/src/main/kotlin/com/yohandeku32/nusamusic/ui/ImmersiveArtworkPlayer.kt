@@ -22,6 +22,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -142,6 +144,9 @@ internal fun ImmersiveArtworkPlayer(
     val settleMiniPlayer = remember {
         spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 500f)
     }
+    val settleLightSwipe = remember {
+        spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 320f)
+    }
     val canBlurDock = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         LocalView.current.isHardwareAccelerated && miniPlayerArtwork != null
     val dockBackdrop = if (canBlurDock) rememberGraphicsLayer() else null
@@ -149,6 +154,7 @@ internal fun ImmersiveArtworkPlayer(
     val dragScope = rememberCoroutineScope()
     var dragActive by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(1f) }
+    var openingVelocity by remember { mutableFloatStateOf(0f) }
     var openingDrag by remember { mutableStateOf<ArtworkDrag?>(null) }
     val previewingLibrary = openingDrag == ArtworkDrag.Down || openingDrag == ArtworkDrag.Left
     var restorePlayerJob by remember { mutableStateOf<Job?>(null) }
@@ -176,12 +182,18 @@ internal fun ImmersiveArtworkPlayer(
             // Start the animation immediately. Previously awaiting the next
             // frame added noticeable latency on Library taps; its expensive
             // metadata indexing is still deferred until the sheet settles.
+            val lightSwipe = releasedDrag && openingDrag == ArtworkDrag.Down
             artistLift.animateTo(
                 1f,
-                animationSpec = if (releasedDrag) settleMiniPlayer else tween(
-                    durationMillis = if (miniPlayerArtwork != null || libraryOpen) 300 else 350,
-                    easing = FastOutSlowInEasing
-                )
+                animationSpec = when {
+                    lightSwipe -> settleLightSwipe
+                    releasedDrag -> settleMiniPlayer
+                    else -> tween(
+                        durationMillis = if (miniPlayerArtwork != null || libraryOpen) 300 else 350,
+                        easing = FastOutSlowInEasing
+                    )
+                },
+                initialVelocity = if (lightSwipe) openingVelocity else 0f
             )
             openingDrag = null
             portalSettled = true
@@ -209,12 +221,19 @@ internal fun ImmersiveArtworkPlayer(
     val canOpenArtist by rememberUpdatedState(hasSong && artist.isNotBlank())
     val minimizeGesture = if (miniPlayerArtwork != null && !portalVisible && !detailsOpen) {
         Modifier.pointerInput(Unit) {
-            val verticalThreshold = 64.dp.toPx()
+            val verticalThreshold = 32.dp.toPx()
             val horizontalThreshold = 72.dp.toPx()
+            val flingThreshold = 12.dp.toPx()
+            val flingSpeed = 520.dp.toPx()
+            val reverseSpeed = 300.dp.toPx()
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 if (down.position.y > size.height * 0.64f) return@awaitEachGesture
-                val slop = viewConfiguration.touchSlop
+                val touchSlop = viewConfiguration.touchSlop
+                val downSlop = touchSlop.coerceAtMost(4.dp.toPx())
+                val canDragDown = down.position.y <= size.height * 0.55f
+                val verticalTravel = (size.height * 0.28f).coerceIn(120.dp.toPx(), 220.dp.toPx())
+                val velocityTracker = VelocityTracker().also { it.addPointerInputChange(down) }
                 var direction: ArtworkDrag? = null
                 var commit = false
                 while (true) {
@@ -223,20 +242,23 @@ internal fun ImmersiveArtworkPlayer(
                     val distance = change.position - down.position
                     val absX = kotlin.math.abs(distance.x)
                     val absY = kotlin.math.abs(distance.y)
-                    if (direction == null && change.pressed && distance.getDistance() > slop) {
+                    velocityTracker.addPointerInputChange(change)
+                    if (direction == null && change.pressed) {
                         direction = when {
-                            distance.y > absX * 1.25f && down.position.y <= size.height * 0.55f -> ArtworkDrag.Down
-                            absX > absY * 1.25f && distance.x < 0f -> ArtworkDrag.Left
-                            absX > absY * 1.25f && canOpenArtist -> ArtworkDrag.Right
-                            else -> break
+                            canDragDown && distance.y > downSlop && distance.y > absX * 1.25f -> ArtworkDrag.Down
+                            absX > touchSlop && absX > absY * 1.25f && distance.x < 0f -> ArtworkDrag.Left
+                            absX > touchSlop && absX > absY * 1.25f && canOpenArtist -> ArtworkDrag.Right
+                            absY > touchSlop && (distance.y < 0f || !canDragDown) -> break
+                            else -> continue
                         }
                         restorePlayerJob?.cancel()
+                        openingVelocity = 0f
                         openingDrag = direction
                         dragActive = true
                     }
-                    val drag = direction ?: if (change.pressed) continue else break
+                    val drag = direction ?: break
                     val travel = when (drag) {
-                        ArtworkDrag.Down -> (size.height * 0.40f).coerceIn(180.dp.toPx(), 320.dp.toPx())
+                        ArtworkDrag.Down -> verticalTravel
                         ArtworkDrag.Left -> (size.width * 0.62f).coerceAtLeast(145.dp.toPx())
                         ArtworkDrag.Right -> (size.width * 0.9f).coerceAtLeast(200.dp.toPx())
                     }
@@ -245,13 +267,21 @@ internal fun ImmersiveArtworkPlayer(
                         ArtworkDrag.Left -> -distance.x
                         ArtworkDrag.Right -> distance.x
                     }
+                    val dragSlop = if (drag == ArtworkDrag.Down) downSlop else touchSlop
                     val maxPreview = if (drag == ArtworkDrag.Right) 0.42f else 1f
-                    dragFraction = ((offset - slop) / travel).coerceIn(0f, maxPreview)
+                    dragFraction = ((offset - dragSlop) / travel).coerceIn(0f, maxPreview)
                     change.consume()
                     if (!change.pressed) {
-                        commit = when (drag) {
-                            ArtworkDrag.Down -> shouldDismissOverlaySwipe(distance.x, distance.y, verticalThreshold)
-                            else -> offset >= horizontalThreshold && offset > absY * 1.35f
+                        commit = if (drag == ArtworkDrag.Down) {
+                            val velocity = velocityTracker.calculateVelocity()
+                            val fling = velocity.y >= flingSpeed && velocity.y > kotlin.math.abs(velocity.x) * 1.25f
+                            val threshold = if (fling) flingThreshold else verticalThreshold
+                            val accepted = velocity.y >= -reverseSpeed &&
+                                shouldDismissOverlaySwipe(distance.x, distance.y, threshold)
+                            if (accepted) openingVelocity = (velocity.y / travel).coerceIn(0f, 3f)
+                            accepted
+                        } else {
+                            offset >= horizontalThreshold && offset > absY * 1.35f
                         }
                         break
                     }
@@ -833,8 +863,12 @@ internal fun ImmersiveArtworkPlayer(
                                 val progress = shownProgress().coerceIn(0f, 1f)
                                 // Only the compositor layer follows the finger. The mini player
                                 // stays measured at screen density and its final dimensions.
-                                alpha = if (returningFromArtist) ((progress - 0.25f) / 0.75f).coerceIn(0f, 1f)
-                                    else ((progress - 0.16f) / 0.84f).coerceIn(0f, 1f)
+                                val fadeStart = when {
+                                    returningFromArtist -> 0.25f
+                                    openingDrag == ArtworkDrag.Down -> 0.025f
+                                    else -> 0.16f
+                                }
+                                alpha = ((progress - fadeStart) / (1f - fadeStart)).coerceIn(0f, 1f)
                                 val geometry = dockMotionProgress()
                                 translationX = motion.translationX(geometry)
                                 translationY = motion.translationY(geometry)
@@ -859,7 +893,9 @@ internal fun ImmersiveArtworkPlayer(
                             playbackProgress = miniPlayerProgress,
                             modifier = Modifier.matchParentSize().graphicsLayer {
                                 alpha = FastOutSlowInEasing.transform(
-                                    ((shownProgress() - 0.28f) / 0.50f).coerceIn(0f, 1f)
+                                    ((shownProgress() -
+                                        if (openingDrag == ArtworkDrag.Down) 0.14f else 0.28f) / 0.50f)
+                                        .coerceIn(0f, 1f)
                                 )
                             }
                         )

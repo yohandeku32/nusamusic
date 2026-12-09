@@ -20,7 +20,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -703,6 +703,10 @@ private fun ImmersiveTrackRow(
                         modifier = Modifier.size(12.dp))
                     Spacer(Modifier.width(5.dp))
                 }
+                audioFormat?.let {
+                    LibraryQualityBadge(it.isHiRes)
+                    Spacer(Modifier.width(5.dp))
+                }
                 Text(song.artist.ifBlank { libraryText("Artis tidak diketahui", "Unknown artist") },
                     color = palette.secondaryText, fontSize = 11.5.sp, lineHeight = 15.sp,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -711,19 +715,10 @@ private fun ImmersiveTrackRow(
         }
         Spacer(Modifier.width(7.dp))
         val duration = remember(song.durationMs) { librarySongDuration(song.durationMs) }
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            audioFormat?.let { LibraryQualityBadge(it.isHiRes) }
-            Text(
-                duration, color = palette.secondaryText, fontSize = 10.5.sp,
-                lineHeight = 13.sp, maxLines = 1
-            )
-        }
+        Text(duration, color = palette.secondaryText, fontSize = 10.5.sp, lineHeight = 13.sp, maxLines = 1)
         Box {
             IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(38.dp)) {
-                Icon(Icons.Rounded.MoreHoriz, libraryText("Opsi lainnya untuk ${song.title}", "More options for ${song.title}"),
+                Icon(Icons.Rounded.MoreVert, libraryText("Opsi lainnya untuk ${song.title}", "More options for ${song.title}"),
                     tint = palette.secondaryText, modifier = Modifier.size(21.dp))
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -758,13 +753,13 @@ private fun LibraryQualityBadge(hiRes: Boolean) {
     Text(
         text = if (hiRes) "HR" else "HQ",
         color = if (hiRes) Color(0xFF251803) else Color(0xFF091A2D),
-        fontSize = 9.sp,
+        fontSize = 8.sp,
         fontWeight = FontWeight.Bold,
-        lineHeight = 11.sp,
+        lineHeight = 10.sp,
         maxLines = 1,
         modifier = Modifier
-            .background(if (hiRes) Color(0xFFE7B64F) else Color(0xFF79B7FF), RoundedCornerShape(4.dp))
-            .padding(horizontal = 5.dp, vertical = 3.dp)
+            .background(if (hiRes) Color(0xFFE7B64F) else Color(0xFF79B7FF), RoundedCornerShape(3.dp))
+            .padding(horizontal = 4.dp, vertical = 1.dp)
             .clearAndSetSemantics { contentDescription = if (hiRes) "Hi-Res Audio" else "Lossless" }
     )
 }
