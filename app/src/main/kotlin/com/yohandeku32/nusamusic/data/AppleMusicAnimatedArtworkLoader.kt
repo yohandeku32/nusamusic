@@ -73,34 +73,34 @@ object AppleMusicAnimatedArtworkLoader {
         finish(result.url, result.failed, result.alternatives)
     }
 
-    // Album-detail hero keeps its square cover selection. Reuse the endpoint without
-    // opening a local audio file or searching per track.
-    private val albumSquareCache = LinkedHashMap<String, CacheEntry>(32, 0.75f, true)
+    private val albumMotionCache = LinkedHashMap<String, CacheEntry>(32, 0.75f, true)
 
-    suspend fun loadAlbumSquareArtworkUrl(artist: String, album: String): String? =
+    internal suspend fun loadAlbumMotionUrls(artist: String, album: String): List<String> =
         withContext(Dispatchers.IO) {
             val artistName = ArtistNameUtils.firstArtist(artist).trim()
             val albumName = album.trim()
             if (artistName.length < 2 || albumName.length < 2 ||
-                albumName.equals("unknown album", true)) return@withContext null
+                albumName.equals("unknown album", true)) return@withContext emptyList()
             val key = (artistName + "\u0001" + albumName).lowercase(Locale.ROOT)
             val now = System.currentTimeMillis()
-            synchronized(albumSquareCache) {
-                albumSquareCache[key]?.takeIf { it.expiresAtMs > now }?.let {
-                    return@withContext it.url
+            synchronized(albumMotionCache) {
+                albumMotionCache[key]?.takeIf { it.expiresAtMs > now }?.let {
+                    return@withContext listOfNotNull(it.url) + it.alternatives
                 }
             }
             val response = readJson(
                 API_URL + "/search?artist=${Uri.encode(artistName)}&album=${Uri.encode(albumName)}"
             )
-            val url = response.body?.optString("url")?.takeIf { isAppleArtworkUrl(it) }
+            val square = response.body?.optString("url")?.takeIf(::isAppleArtworkUrl)
+            val urls = (animatedUrls(response.body) + listOfNotNull(square)).distinct()
+            val url = urls.firstOrNull()
             val ttl = if (url != null) POSITIVE_CACHE_MS
                 else if (response.failed) ERROR_CACHE_MS else NEGATIVE_CACHE_MS
-            synchronized(albumSquareCache) {
-                albumSquareCache[key] = CacheEntry(url, now + ttl)
-                while (albumSquareCache.size > 128) albumSquareCache.remove(albumSquareCache.keys.first())
+            synchronized(albumMotionCache) {
+                albumMotionCache[key] = CacheEntry(url, now + ttl, urls.drop(1))
+                while (albumMotionCache.size > 128) albumMotionCache.remove(albumMotionCache.keys.first())
             }
-            url
+            urls
         }
 
     fun nextPlaybackUrl(failedUrl: String): String? = synchronized(cache) {

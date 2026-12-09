@@ -2904,7 +2904,8 @@ private fun NusaMusicApp(
                                                         modifier = modifier, grainOverlay = false)
                                                 }
                                             },
-                                            overlayMode = true
+                                            overlayMode = true,
+                                            animatedAlbumArtworkEnabled = animatedArtworkEnabled
                                         )
                                         }
                                     },
@@ -2932,6 +2933,10 @@ private fun NusaMusicApp(
                                             isPlaying = isPlaying,
                                             isVisible = libraryOverlayOpen && settled,
                                             loadArtwork = true,
+                                            animatedAlbumArtworkEnabled = animatedArtworkEnabled,
+                                            albumArtwork = { song, cover ->
+                                                ArtworkView(song, maxSizePx = 512, modifier = cover, grainOverlay = false)
+                                            },
                                             bottomContentPadding = bottomContentPadding,
                                             lightMode = libraryLightMode,
                                             hasMusicAccess = hasMusicAccess,
