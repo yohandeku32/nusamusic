@@ -36,9 +36,11 @@ class DiscoveryLibraryTest {
         val b = song(2, "Artist")
         val unseen = song(3, "Artist")
         val deleted = song(4, "Artist")
-        val data = DiscoveryLibrary.build(listOf(a, b, unseen), mapOf(a.uri to 100),
+        val data = DiscoveryLibrary.build(listOf(a, b, unseen), mapOf(a.uri to 100, b.uri to 7, deleted.uri to 400),
             mapOf(a.uri to 1000, b.uri to 2000, deleted.uri to 3000))
         assertEquals(listOf(b, a), data.recent)
+        assertEquals(listOf(DiscoveryTrack(a, 100), DiscoveryTrack(b, 7)), data.topTracks)
+        assertEquals(107L, data.totalPlays)
     }
 
     @Test fun emptyHistoryDoesNotInventRecentPlaysOrPopularity() {
