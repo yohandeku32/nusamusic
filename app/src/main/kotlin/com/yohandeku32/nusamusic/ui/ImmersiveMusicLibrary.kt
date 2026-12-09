@@ -19,12 +19,12 @@ import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,6 +59,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -417,12 +420,7 @@ internal fun ImmersiveMusicLibrary(
                 }) {
                     Icon(Icons.Rounded.ArrowBack, libraryText("Kembali", "Back"), tint = palette.primaryText)
                 }
-                Text(
-                    libraryText("Perpustakaan", "Library"), color = palette.primaryText, fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(start = 8.dp)
-                )
+                Spacer(Modifier.weight(1f))
                 IconButton(onClick = refreshLibrary, enabled = !isScanning) {
                     Icon(Icons.Rounded.Refresh, libraryText("Perbarui koleksi", "Refresh library"), tint = palette.primaryText)
                 }
@@ -431,33 +429,12 @@ internal fun ImmersiveMusicLibrary(
                         Icon(Icons.Rounded.Settings, libraryText("Pengaturan", "Settings"), tint = palette.primaryText)
                     }
                 }
-                Box {
-                    IconButton(onClick = { sortOpen = true }) {
-                        Icon(Icons.Rounded.Sort, libraryText("Urutkan lagu", "Sort songs"), tint = palette.primaryText)
-                    }
-                    DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
-                        ImmersiveSort.entries.forEach { option ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(option.label, fontWeight =
-                                        if (sort == option) FontWeight.SemiBold else FontWeight.Normal)
-                                },
-                                trailingIcon = {
-                                    if (sort == option) Icon(Icons.Rounded.Check, null)
-                                },
-                                onClick = {
-                                    selectSort(option)
-                                    sortOpen = false
-                                }
-                            )
-                        }
-                    }
-                }
             }
 
             Row(
-                Modifier.fillMaxWidth().padding(start = 24.dp, end = 20.dp, top = 12.dp, bottom = 18.dp),
-                verticalAlignment = Alignment.Bottom
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -467,13 +444,16 @@ internal fun ImmersiveMusicLibrary(
                         maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(5.dp))
+                    val count = librarySongCount(displayedSongs?.size ?: songs.size)
+                    val focusLabel = when (focus?.type) {
+                        FocusType.ALBUM -> libraryText("Album", "Album")
+                        FocusType.ARTIST -> libraryText("Artis", "Artist")
+                        null -> null
+                    }
                     Text(
-                        when (focus?.type) {
-                            FocusType.ALBUM -> libraryText("Album", "ALBUM")
-                            FocusType.ARTIST -> libraryText("Artis", "ARTIST")
-                            null -> libraryText("Di perangkat ini", "On this device")
-                        },
-                        color = palette.secondaryText, fontSize = 12.sp
+                        if (focusLabel == null) count else "$focusLabel · $count",
+                        color = palette.secondaryText, fontSize = 12.sp, lineHeight = 16.sp,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis
                     )
                 }
                 if (visibleSongs.isNotEmpty()) {
@@ -519,16 +499,42 @@ internal fun ImmersiveMusicLibrary(
                     }
                 }
             }
-            Row(
-                Modifier.fillMaxWidth().padding(start = 24.dp, end = 22.dp, top = 19.dp, bottom = 7.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    librarySongCount(visibleSongs.size),
-                    color = palette.secondaryText, fontSize = 12.sp, fontWeight = FontWeight.Medium,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(sort.label, color = palette.secondaryText, fontSize = 11.sp)
+            Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp), contentAlignment = Alignment.CenterEnd) {
+                Box {
+                    val sortDescription = libraryText("Urutkan lagu", "Sort songs")
+                    TextButton(
+                        onClick = { sortOpen = true },
+                        modifier = Modifier.semantics { contentDescription = sortDescription },
+                        contentPadding = PaddingValues(start = 12.dp, end = 0.dp, top = 6.dp, bottom = 6.dp)
+                    ) {
+                        Text(
+                            sort.label, color = palette.secondaryText, fontSize = 12.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            Icons.Rounded.KeyboardArrowDown, null, tint = palette.secondaryText,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
+                        ImmersiveSort.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(option.label, fontWeight =
+                                        if (sort == option) FontWeight.SemiBold else FontWeight.Normal)
+                                },
+                                trailingIcon = {
+                                    if (sort == option) Icon(Icons.Rounded.Check, null)
+                                },
+                                onClick = {
+                                    selectSort(option)
+                                    sortOpen = false
+                                }
+                            )
+                        }
+                    }
+                }
             }
 
             PullToRefreshBox(

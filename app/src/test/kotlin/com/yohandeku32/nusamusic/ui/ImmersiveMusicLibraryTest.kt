@@ -229,7 +229,7 @@ class ImmersiveMusicLibraryTest {
     @Test fun indonesianLibraryLocalizesSortingSearchMenusAndWarning() {
         Locale.setDefault(Locale.forLanguageTag("id-ID"))
         show()
-        compose.onNodeWithText("Perpustakaan").assertIsDisplayed()
+        compose.onNodeWithText("Lagu").assertIsDisplayed()
         compose.onNodeWithText("40 lagu").assertIsDisplayed()
         compose.onNodeWithText("Putar semua").assertIsDisplayed()
         compose.onNodeWithContentDescription("Opsi lainnya untuk Track 01").performClick()
