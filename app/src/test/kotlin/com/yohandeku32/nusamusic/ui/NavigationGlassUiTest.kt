@@ -226,7 +226,7 @@ class NavigationGlassUiTest {
         }
     }
 
-    @Test fun separateHomeAndPlayerPillAreCenteredAndHomeOpensDiscovery() {
+    @Test fun homeIsInTheCenteredPlayerPillAndOpensDiscovery() {
         player(miniPlayer = true, playbackQueue = true, cast = true)
         val home = compose.onNodeWithContentDescription("Home").assertIsDisplayed()
         val homeBounds = home.getUnclippedBoundsInRoot()
@@ -234,17 +234,12 @@ class NavigationGlassUiTest {
         val queueBounds = compose.onNodeWithContentDescription("Playback queue").getUnclippedBoundsInRoot()
         val castBounds = compose.onNodeWithTag("cast-preview").getUnclippedBoundsInRoot()
         val playerBounds = compose.onNodeWithTag("navigation-preview").getUnclippedBoundsInRoot()
-        assertTrue(lyricsBounds.left - homeBounds.right > queueBounds.left - lyricsBounds.right)
-        val homeSurface = compose.onNodeWithTag("immersive-player-home-surface").getUnclippedBoundsInRoot()
-        val pillSurface = compose.onNodeWithTag("immersive-player-actions-surface").getUnclippedBoundsInRoot()
-        assertTrue(homeSurface.right < pillSurface.left)
-        assertEquals(homeSurface.width.value, homeSurface.height.value, 1f)
-        assertEquals(homeSurface.top.value, pillSurface.top.value, 1f)
+        assertTrue(homeBounds.right < lyricsBounds.left)
         assertTrue(lyricsBounds.right < queueBounds.left)
         assertTrue(queueBounds.right < castBounds.left)
         assertEquals(
             ((playerBounds.left + playerBounds.right) / 2f).value,
-            ((homeSurface.left + pillSurface.right) / 2f).value,
+            ((homeBounds.left + castBounds.right) / 2f).value,
             2f
         )
         compose.runOnIdle { discovery.value = true }
