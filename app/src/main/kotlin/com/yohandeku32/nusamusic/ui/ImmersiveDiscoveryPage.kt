@@ -8,17 +8,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -35,7 +35,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yohandeku32.nusamusic.data.AppleArtistPortraitLoader
@@ -143,33 +142,21 @@ internal fun DiscoveryFeed(
                 }
             }
         }
-        if (data.topTracks.isNotEmpty()) {
-            item(key = "discover-top-tracks") {
-                DiscoverySectionTitle(discoveryText("Lagu teratas", "Top songs"),
-                    Modifier.padding(top = 30.dp, bottom = 16.dp))
-            }
-            itemsIndexed(data.topTracks, key = { _, track -> "ranked:" + track.song.uri },
-                contentType = { _, _ -> "ranked-track" }) { index, track ->
-                val active = track.song.uri == currentSong?.uri
-                val play = { if (active) onTogglePlay() else onPlay(track.song, rankedQueue) }
-                val shape = RoundedCornerShape(
-                    topStart = if (index == 0) 18.dp else 0.dp,
-                    topEnd = if (index == 0) 18.dp else 0.dp,
-                    bottomStart = if (index == data.topTracks.lastIndex) 18.dp else 0.dp,
-                    bottomEnd = if (index == data.topTracks.lastIndex) 18.dp else 0.dp
-                )
-                Column(Modifier.padding(horizontal = 22.dp).clip(shape).background(Color(0xFF191A21))) {
-                    DiscoveryRankedTrack(track.song, index + 1, track.plays, active, isPlaying,
-                        play, trackArtwork)
-                    if (index < data.topTracks.lastIndex) {
-                        HorizontalDivider(Modifier.padding(start = 92.dp, end = 12.dp),
-                            color = Color.White.copy(alpha = 0.09f))
-                    }
+        if (data.topTracks.isNotEmpty()) item(key = "discover-top-tracks") {
+            DiscoveryTracksSection(discoveryText("Lagu teratas", "Top songs"), "discovery-top-tracks") {
+                itemsIndexed(data.topTracks, key = { _, track -> track.song.uri }) { index, track ->
+                    val active = track.song.uri == currentSong?.uri
+                    DiscoveryTrackCard(
+                        track.song, active, isPlaying, trackArtwork,
+                        onPlay = { if (active) onTogglePlay() else onPlay(track.song, rankedQueue) },
+                        modifier = Modifier.testTag("discovery-top:" + track.song.uri),
+                        rank = index + 1, plays = track.plays
+                    )
                 }
             }
         }
         if (data.albums.isNotEmpty()) item(key = "discover-albums") {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 DiscoverySectionTitle(discoveryText("Album di koleksi", "Albums in your library"))
                 LazyRow(contentPadding = PaddingValues(horizontal = 22.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -191,7 +178,7 @@ internal fun DiscoveryFeed(
             }
         }
         if (songs.isNotEmpty()) {
-            item(key = "discover-recent-heading") {
+            if (data.recent.isEmpty()) item(key = "discover-recent-heading") {
                 DiscoverySectionTitle(discoveryText("Baru diputar", "Recently played"),
                     Modifier.padding(top = 30.dp, bottom = 16.dp))
             }
@@ -201,26 +188,15 @@ internal fun DiscoveryFeed(
                     fontSize = 14.sp, lineHeight = 21.sp,
                     modifier = Modifier.padding(horizontal = 22.dp))
             }
-            items(data.recent, key = { "recent:" + it.uri }, contentType = { "recent-track" }) { song ->
-                val active = song.uri == currentSong?.uri
-                val play = { if (active) onTogglePlay() else onPlay(song, data.recent) }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button, onClick = play)
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    trackArtwork(song, Modifier.size(48.dp).clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xFF252525)))
-                    Column(Modifier.weight(1f).padding(horizontal = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(song.title, color = if (active) discoveryYellow else Color.White,
-                            fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(song.artist, color = discoveryMuted, fontSize = 12.sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    IconButton(onClick = play, modifier = Modifier.size(48.dp)) {
-                        Icon(if (active && isPlaying) NusaPlayerIcons.Pause else NusaPlayerIcons.Play,
-                            if (active && isPlaying) discoveryText("Jeda", "Pause") else discoveryText("Putar", "Play"),
-                            tint = discoveryYellow, modifier = Modifier.size(21.dp))
+            if (data.recent.isNotEmpty()) item(key = "discover-recent-tracks") {
+                DiscoveryTracksSection(discoveryText("Baru diputar", "Recently played"), "discovery-recent-tracks") {
+                    items(data.recent, key = { it.uri }) { song ->
+                        val active = song.uri == currentSong?.uri
+                        DiscoveryTrackCard(
+                            song, active, isPlaying, trackArtwork,
+                            onPlay = { if (active) onTogglePlay() else onPlay(song, data.recent) },
+                            modifier = Modifier.testTag("discovery-recent:" + song.uri)
+                        )
                     }
                 }
             }
@@ -293,27 +269,58 @@ private fun DiscoveryArtistCard(
 }
 
 @Composable
-private fun DiscoveryRankedTrack(
-    song: Song, rank: Int, plays: Long, active: Boolean, isPlaying: Boolean, onPlay: () -> Unit,
-    artwork: @Composable (Song, Modifier) -> Unit
+private fun DiscoveryTracksSection(
+    title: String, rowTag: String, content: LazyListScope.() -> Unit
 ) {
-    Row(Modifier.fillMaxWidth().testTag("discovery-top:" + song.uri)
-        .clickable(role = Role.Button, onClick = onPlay).padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(rank.toString(), Modifier.widthIn(min = 22.dp), textAlign = TextAlign.Center,
-            color = discoveryMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        artwork(song, Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF25252C)))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        DiscoverySectionTitle(title)
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().testTag(rowTag),
+            contentPadding = PaddingValues(horizontal = 22.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
+private fun DiscoveryTrackCard(
+    song: Song, active: Boolean, isPlaying: Boolean,
+    artwork: @Composable (Song, Modifier) -> Unit,
+    onPlay: () -> Unit, modifier: Modifier = Modifier, rank: Int? = null, plays: Long? = null
+) {
+    val playing = active && isPlaying
+    val action = if (playing) discoveryText("Jeda", "Pause") else discoveryText("Putar", "Play")
+    Column(modifier.width(144.dp).clip(RoundedCornerShape(14.dp))
+        .clickable(role = Role.Button, onClickLabel = action, onClick = onPlay)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF25252C))) {
+            artwork(song, Modifier.matchParentSize())
+            if (rank != null) {
+                Text(rank.toString(), Modifier.align(Alignment.TopStart).padding(8.dp)
+                    .background(Color.Black.copy(alpha = 0.74f), CircleShape)
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                    color = Color.White, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold)
+            }
+            Box(Modifier.align(Alignment.BottomEnd).padding(8.dp).size(32.dp)
+                .background(Color.Black.copy(alpha = 0.74f), CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(if (playing) NusaPlayerIcons.Pause else NusaPlayerIcons.Play,
+                    contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+            }
+        }
+        Column(Modifier.padding(top = 9.dp, start = 2.dp, end = 2.dp, bottom = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(song.title, color = if (active) discoveryYellow else Color.White,
-                fontSize = 15.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(song.artist, color = discoveryMuted, fontSize = 13.sp, lineHeight = 18.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(playCountLabel(plays), color = discoveryMuted, fontSize = 12.sp, lineHeight = 17.sp)
+            if (plays != null) {
+                Text(playCountLabel(plays), color = discoveryMuted, fontSize = 12.sp, lineHeight = 17.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
-        Icon(if (active && isPlaying) NusaPlayerIcons.Pause else NusaPlayerIcons.Play,
-            if (active && isPlaying) discoveryText("Jeda lagu teratas", "Pause top song")
-            else discoveryText("Putar lagu teratas", "Play top song"),
-            tint = if (active) discoveryYellow else Color.White, modifier = Modifier.size(16.dp))
     }
 }
 
