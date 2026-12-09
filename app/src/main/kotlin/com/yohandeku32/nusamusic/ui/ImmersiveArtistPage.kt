@@ -38,9 +38,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yohandeku32.nusamusic.data.AppleArtistPortraitLoader
-import com.yohandeku32.nusamusic.data.AppleMusicAnimatedArtworkLoader
-import com.yohandeku32.nusamusic.data.AppleMusicAlbumInfo
-import com.yohandeku32.nusamusic.data.AppleMusicAlbumInfoLoader
 import com.yohandeku32.nusamusic.data.ArtistAlbum
 import com.yohandeku32.nusamusic.data.ArtistLibrary
 import com.yohandeku32.nusamusic.data.ArtistLogo
@@ -57,7 +54,6 @@ private val artistOverviewBase = Color(0xFF171723)
 private val artistSurface = Color(0xFF17191F)
 private val artistInk = Color(0xFFF7F8FA)
 private val artistMuted = Color(0xFF999EAA)
-internal const val ArtistHeroTextScrimAlpha = 0.72f
 
 private fun artistText(id: String, en: String): String =
     if (Locale.getDefault().language == "id") id else en
@@ -74,7 +70,8 @@ fun ImmersiveArtistPage(
     onPlay: (Song, List<Song>) -> Unit,
     artwork: @Composable (Song, Modifier) -> Unit,
     heroArtwork: @Composable (Song, Modifier) -> Unit = artwork,
-    overlayMode: Boolean = false
+    overlayMode: Boolean = false,
+    animatedAlbumArtworkEnabled: Boolean = true
 ) {
     val artist = ArtistNameUtils.firstArtist(artistName)
     val displayName = artist.ifBlank { artistText("Artis", "Artist") }
@@ -99,8 +96,31 @@ fun ImmersiveArtistPage(
     val selectedAlbum = albums.firstOrNull { it.key == selectedAlbumKey }
     val listState = state.listState
     val scope = rememberCoroutineScope()
-    val heroSong = selectedAlbum?.tracks?.firstOrNull()
-        ?: currentSong?.takeIf {
+    fun showAlbum(key: String?) {
+        selectedAlbumKey = key
+        scope.launch { listState.scrollToItem(0) }
+    }
+    if (selectedAlbum != null) {
+        key(selectedAlbum.key) {
+            ImmersiveAlbumPage(
+                title = selectedAlbum.title,
+                artist = artist,
+                tracks = selectedAlbum.tracks,
+                currentSong = currentSong,
+                visible = isVisible,
+                animatedArtworkEnabled = animatedAlbumArtworkEnabled,
+                bottomContentPadding = if (overlayMode) 152.dp else 54.dp,
+                onBack = { showAlbum(null) },
+                onPlay = onPlay,
+                artwork = artwork,
+                coverArtwork = heroArtwork,
+                listState = listState
+            )
+        }
+        return
+    }
+    BackHandler(enabled = isVisible, onBack = onBack)
+    val heroSong = currentSong?.takeIf {
             ArtistNameUtils.cacheKey(it.artist) == ArtistNameUtils.cacheKey(artist)
         } ?: popular.firstOrNull() ?: tracks.firstOrNull()
 
@@ -110,21 +130,21 @@ fun ImmersiveArtistPage(
     var portrait by remember(artist) {
         mutableStateOf(AppleArtistPortraitLoader.cached(artist))
     }
-    LaunchedEffect(artist, isVisible, selectedAlbumKey) {
-        if (!isVisible || selectedAlbumKey != null ||
+    LaunchedEffect(artist, isVisible) {
+        if (!isVisible ||
             portrait != null || artist.isBlank()
         ) return@LaunchedEffect
         portrait = AppleArtistPortraitLoader.load(context, artist)
     }
     var artistLogo by remember(artist) { mutableStateOf(ArtistLogoLoader.cached(artist)) }
-    LaunchedEffect(artist, isVisible, selectedAlbumKey) {
-        if (isVisible && selectedAlbumKey == null && artist.isNotBlank() && artistLogo == null) {
+    LaunchedEffect(artist, isVisible) {
+        if (isVisible && artist.isNotBlank() && artistLogo == null) {
             artistLogo = ArtistLogoLoader.load(context, artist)
         }
     }
     val localBackdrop = heroSong?.let { ImmersiveArtworkCache.cached(it)?.backdrop }
-    val portraitTone by produceState<Color?>(null, portrait, selectedAlbumKey) {
-        value = if (selectedAlbumKey == null) portrait?.let { vinylArtworkColor(it) } else null
+    val portraitTone by produceState<Color?>(null, portrait) {
+        value = portrait?.let { vinylArtworkColor(it) }
     }
     val overviewBackground = remember(portraitTone, localBackdrop) {
         val tone = portraitTone ?: localBackdrop?.let { Color(it) }
@@ -135,42 +155,10 @@ fun ImmersiveArtistPage(
             .maxByOrNull { album -> album.tracks.maxOf { it.dateAddedMs } }
     }
     val portraitOpacity by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (selectedAlbum == null && portrait != null) 1f else 0f,
+        targetValue = if (portrait != null) 1f else 0f,
         animationSpec = androidx.compose.animation.core.tween(260),
         label = "appleArtistPortraitReveal"
     )
-
-    // Each selected ALBUM resolves independently. Both tasks run off the UI
-    // thread and never postpone the local cover, actions or track listing.
-    // Opening another album cancels stale calls and clears the previous data.
-    val albumTitle = selectedAlbum?.title.orEmpty()
-    var appleAlbum by remember(artist, albumTitle) {
-        mutableStateOf<AppleMusicAlbumInfo?>(null)
-    }
-    var albumNotes by remember(artist, albumTitle) { mutableStateOf<String?>(null) }
-    var animatedSquare by remember(artist, albumTitle) { mutableStateOf<String?>(null) }
-    LaunchedEffect(artist, albumTitle, isVisible) {
-        if (!isVisible || albumTitle.isBlank()) return@LaunchedEffect
-        launch {
-            appleAlbum = AppleMusicAlbumInfoLoader.load(artist, albumTitle)
-            appleAlbum?.appleMusicUrl?.let {
-                albumNotes = AppleMusicAlbumInfoLoader.editorialNotes(it)
-            }
-        }
-        launch {
-            animatedSquare = AppleMusicAnimatedArtworkLoader
-                .loadAlbumSquareArtworkUrl(artist, albumTitle)
-        }
-    }
-
-    fun showAlbum(key: String?) {
-        selectedAlbumKey = key
-        scope.launch { listState.scrollToItem(0) }
-    }
-    fun navigateBack() {
-        if (selectedAlbumKey != null) showAlbum(null) else onBack()
-    }
-    BackHandler(enabled = isVisible) { navigateBack() }
 
     // Reuse a stable theme object instead of building a new color scheme
     // when Now Playing state updates while the Artist page is precomposed.
@@ -183,11 +171,7 @@ fun ImmersiveArtistPage(
         )
     }
     MaterialTheme(colorScheme = artistScheme) {
-        val pageBackground = when {
-            selectedAlbum == null -> overviewBackground
-            overlayMode -> Color.Black
-            else -> artistBase
-        }
+        val pageBackground = overviewBackground
         Box(Modifier.fillMaxSize().background(pageBackground)) {
             LazyColumn(
                 state = listState,
@@ -199,14 +183,13 @@ fun ImmersiveArtistPage(
                     bottom = if (overlayMode) 152.dp else 54.dp
                 )
             ) {
-            if (selectedAlbum == null) {
                 item(key = "artist-hero") {
                     ArtistOverviewHero(
                         displayName = displayName,
                         logo = artistLogo,
                         background = pageBackground,
                         showBack = !overlayMode,
-                        onBack = { navigateBack() },
+                        onBack = onBack,
                         tracks = tracks,
                         popular = popular,
                         onPlay = onPlay
@@ -233,218 +216,6 @@ fun ImmersiveArtistPage(
                         ArtistFeaturedAlbum(album, artwork) { showAlbum(album.key) }
                     }
                 }
-            } else {
-                item(key = "artist-hero") {
-                    Box(
-                        Modifier.fillMaxWidth().heightIn(min = if (overlayMode) 360.dp else 450.dp)
-                            .background(pageBackground)
-                    ) {
-                    heroSong?.let { heroArtwork(it, Modifier.matchParentSize()) }
-                    if (isVisible) {
-                        animatedSquare?.let { url ->
-                            AppleAlbumAnimatedHero(
-                                url = url,
-                                active = isVisible,
-                                modifier = Modifier.matchParentSize()
-                            )
-                        }
-                    }
-                        // The album hero is an edge-to-edge video, but its
-                        // lower gradient must land on EXACTLY the same surface
-                        // as the first content row. Multiple eased stops soften
-                        // the handoff without creating a dark horizontal band.
-                        Box(
-                            Modifier.matchParentSize().background(
-                                Brush.verticalGradient(
-                                    0f to Color.Black.copy(alpha = 0.18f),
-                                    0.26f to Color.Transparent,
-                                    0.45f to Color.Black.copy(alpha = 0.08f),
-                                    0.58f to pageBackground.copy(alpha = 0.24f),
-                                    0.70f to pageBackground.copy(alpha = 0.50f),
-                                    0.82f to pageBackground.copy(alpha = 0.77f),
-                                    0.92f to pageBackground.copy(alpha = 0.94f),
-                                    0.98f to pageBackground.copy(alpha = 0.995f),
-                                    1f to pageBackground
-                                )
-                            )
-                        )
-                        if (!overlayMode) IconButton(
-                            onClick = { navigateBack() },
-                            modifier = Modifier.statusBarsPadding()
-                                .padding(start = 16.dp, top = 10.dp)
-                                .size(46.dp).immersiveGlassPill(100.dp)
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = artistText("Kembali", "Back"),
-                                tint = Color.White
-                            )
-                        }
-                        Column(
-                            Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                                .padding(top = 96.dp)
-                        ) {
-                            // Fade into a text-sized scrim so even a wrapped title
-                            // stays protected over a white cover or video frame.
-                            Spacer(
-                                Modifier.fillMaxWidth().height(56.dp).background(
-                                    Brush.verticalGradient(listOf(
-                                        Color.Transparent,
-                                        Color.Black.copy(alpha = ArtistHeroTextScrimAlpha)
-                                    ))
-                                )
-                            )
-                            Column(
-                                Modifier.fillMaxWidth().background(
-                                    Brush.verticalGradient(listOf(
-                                        Color.Black.copy(alpha = ArtistHeroTextScrimAlpha),
-                                        pageBackground
-                                    ))
-                                ).padding(horizontal = 24.dp).padding(bottom = 22.dp),
-                                horizontalAlignment = Alignment.Start
-                            ) {
-                                Text(
-                                    artistText("ALBUM • KOLEKSI LOKAL", "ALBUM • YOUR LIBRARY"),
-                                    color = Color.White.copy(alpha = 0.8f),
-                                    fontSize = 11.sp, letterSpacing = 1.4.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                Text(
-                                    selectedAlbum.title.ifBlank {
-                                        artistText("Album tanpa judul", "Untitled album")
-                                    },
-                                    color = artistInk, fontSize = 37.sp, lineHeight = 41.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                val trackCount = selectedAlbum.tracks.size
-                                Text(
-                                    artistText(
-                                        "$displayName  ·  $trackCount lagu",
-                                        "$displayName  ·  $trackCount songs"
-                                    ),
-                                    color = Color.White.copy(alpha = 0.73f),
-                                    fontSize = 13.sp, fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (selectedAlbum != null) {
-                item(key = "artist-actions") {
-                    val playable = selectedAlbum.tracks
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .padding(horizontal = 24.dp)
-                            .padding(top = 8.dp, bottom = 26.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        ArtistActionButton(
-                            label = artistText("Putar", "Play"),
-                            icon = NusaPlayerIcons.Play,
-                            primary = true,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onPlay(playable.first(), playable) }
-                        )
-                        ArtistActionButton(
-                            label = artistText("Acak", "Shuffle"),
-                            icon = Lucide.Shuffle,
-                            primary = false,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                val shuffled = playable.shuffled()
-                                if (shuffled.isNotEmpty()) onPlay(shuffled.first(), shuffled)
-                            }
-                        )
-                    }
-                }
-            }
-
-            if (selectedAlbum != null) {
-                if (appleAlbum != null) {
-                    item(key = "apple-album-information") {
-                        val info = appleAlbum!!
-                        Column(
-                            Modifier.fillMaxWidth()
-                                .padding(horizontal = 24.dp)
-                                .padding(bottom = 28.dp)
-                        ) {
-                            Text(
-                                artistText("TENTANG ALBUM", "ABOUT THE ALBUM"),
-                                color = artistMuted,
-                                fontSize = 11.sp,
-                                letterSpacing = 1.2.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            val details = listOfNotNull(
-                                info.releaseDate?.take(4)?.takeIf { it.length == 4 },
-                                info.genre,
-                                info.trackCount?.let {
-                                    artistText("${it} lagu", "${it} tracks")
-                                }
-                            )
-                            if (details.isNotEmpty()) {
-                                Text(
-                                    details.joinToString("  ·  "),
-                                    color = artistInk, fontSize = 13.sp
-                                )
-                            }
-                            albumNotes?.takeIf { it.isNotBlank() }?.let { description ->
-                                Spacer(Modifier.height(12.dp))
-                                Text(
-                                    description,
-                                    color = artistInk.copy(alpha = 0.86f),
-                                    fontSize = 13.sp,
-                                    lineHeight = 21.sp
-                                )
-                            }
-                            info.copyright?.let { notice ->
-                                Spacer(Modifier.height(11.dp))
-                                Text(
-                                    notice,
-                                    color = artistMuted,
-                                    fontSize = 11.sp,
-                                    lineHeight = 16.sp
-                                )
-                            }
-                            info.appleMusicUrl?.let { appleUrl ->
-                                Spacer(Modifier.height(12.dp))
-                                Text(
-                                    artistText("Lihat di Apple Music ↗", "View on Apple Music ↗"),
-                                    modifier = Modifier.clickable {
-                                        val intent = android.content.Intent(
-                                            android.content.Intent.ACTION_VIEW,
-                                            android.net.Uri.parse(appleUrl)
-                                        )
-                                        runCatching { context.startActivity(intent) }
-                                    },
-                                    color = artistInk,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-                }
-                item(key = "album-title") {
-                    ArtistSectionHeader(
-                        artistText("Daftar Lagu", "Tracklist"),
-                        artistText(
-                            selectedAlbum.tracks.size.toString() + " lagu",
-                            selectedAlbum.tracks.size.toString() + " tracks"
-                        )
-                    )
-                }
-                items(selectedAlbum.tracks, key = { "track:" + it.uri }) { song ->
-                    ArtistMusicRow(song, currentSong, song.album, artwork) {
-                        onPlay(song, selectedAlbum.tracks)
-                    }
-                }
-            } else {
                 if (popular.isNotEmpty()) {
                     item(key = "popular-heading") {
                         ArtistSectionHeader(
@@ -534,29 +305,29 @@ fun ImmersiveArtistPage(
                         }
                     }
                 }
-            }
-            if (tracks.isEmpty()) {
-                item(key = "empty") {
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 26.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(
-                            Icons.Default.Album, null,
-                            modifier = Modifier.size(35.dp), tint = artistMuted
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            artistText(
-                                "Lagu artis ini belum ada di koleksimu.",
-                                "This artist has no songs in your library."
-                            ),
-                            color = artistMuted, fontSize = 14.sp
-                        )
+
+                if (tracks.isEmpty()) {
+                    item(key = "empty") {
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .padding(horizontal = 24.dp, vertical = 26.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                Icons.Default.Album, null,
+                                modifier = Modifier.size(35.dp), tint = artistMuted
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                artistText(
+                                    "Lagu artis ini belum ada di koleksimu.",
+                                    "This artist has no songs in your library."
+                                ),
+                                color = artistMuted, fontSize = 14.sp
+                            )
+                        }
                     }
                 }
-            }
             }
         }
     }
@@ -737,43 +508,6 @@ private fun ArtistFeaturedAlbum(
 }
 
 @Composable
-private fun ArtistActionButton(
-    label: String,
-    icon: ImageVector,
-    primary: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier.height(50.dp),
-        shape = RoundedCornerShape(17.dp),
-        color = if (primary) artistInk else Color.White.copy(alpha = 0.09f),
-        border = if (primary) null else androidx.compose.foundation.BorderStroke(
-            1.dp, Color.White.copy(alpha = 0.10f)
-        )
-    ) {
-        Row(
-            Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                icon, null,
-                tint = if (primary) artistBase else artistInk,
-                modifier = Modifier.size(22.dp)
-            )
-            Spacer(Modifier.width(7.dp))
-            Text(
-                label,
-                color = if (primary) artistBase else artistInk,
-                fontWeight = FontWeight.SemiBold, fontSize = 15.sp
-            )
-        }
-    }
-}
-
-@Composable
 private fun ArtistSectionHeader(title: String, subtitle: String) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 13.dp)
@@ -788,11 +522,12 @@ private fun ArtistSectionHeader(title: String, subtitle: String) {
 }
 
 @Composable
-private fun ArtistMusicRow(
+internal fun ArtistMusicRow(
     song: Song,
     currentSong: Song?,
     detail: String,
     artwork: @Composable (Song, Modifier) -> Unit,
+    showDuration: Boolean = false,
     onClick: () -> Unit
 ) {
     val selected = song.uri == currentSong?.uri
@@ -829,12 +564,20 @@ private fun ArtistMusicRow(
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
-        Icon(
-            if (selected) Icons.Default.MusicNote else NusaPlayerIcons.Play,
-            contentDescription = artistText("Putar lagu", "Play song"),
-            tint = if (selected) artistInk else artistMuted,
-            modifier = Modifier.size(21.dp)
-        )
+        if (showDuration) {
+            Text(
+                android.text.format.DateUtils.formatElapsedTime((song.durationMs / 1_000L).coerceAtLeast(0L)),
+                color = artistMuted,
+                fontSize = 12.sp
+            )
+        } else {
+            Icon(
+                if (selected) Icons.Default.MusicNote else NusaPlayerIcons.Play,
+                contentDescription = artistText("Putar lagu", "Play song"),
+                tint = if (selected) artistInk else artistMuted,
+                modifier = Modifier.size(21.dp)
+            )
+        }
         Spacer(Modifier.width(7.dp))
     }
 }

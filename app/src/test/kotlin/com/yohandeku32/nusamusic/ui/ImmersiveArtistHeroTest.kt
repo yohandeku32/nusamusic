@@ -122,7 +122,7 @@ class ImmersiveArtistHeroTest {
     @Test fun featuredAlbumOpensTheLocalAlbum() {
         showPage(song())
         compose.onNodeWithText("1 track in your library").performScrollTo().performClick()
-        compose.onNodeWithText("ALBUM • YOUR LIBRARY").assertExists()
+        compose.onNodeWithText("Tracklist").assertExists()
     }
 
     @Test fun standaloneArtistKeepsBackAction() {
@@ -147,15 +147,21 @@ class ImmersiveArtistHeroTest {
             album = "A Long Album Title That Remains Complete When The Listener Enlarges Their Text"
         )
         showPage(song, fontScale = 2f, album = true)
-        assertTrue(assertTextFitsHero(song.album).lineCount > 3)
-        assertTrue(assertTextFitsHero("${song.artist}  ·  1 songs").lineCount > 1)
+        val title = compose.onNodeWithText(song.album)
+        val layout = mutableListOf<TextLayoutResult>()
+        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+        assertFalse(layout.single().hasVisualOverflow)
+        val cover = compose.onNodeWithTag("hero-art").getUnclippedBoundsInRoot()
+        assertEquals(224f, (cover.right - cover.left).value, 1f)
+        assertEquals((cover.right - cover.left).value, (cover.bottom - cover.top).value, 1f)
+        assertTrue(title.getUnclippedBoundsInRoot().top >= cover.bottom)
         compose.onNodeWithText("Play").performScrollTo().performClick()
         compose.onNodeWithText("Shuffle").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(listOf(song, song), plays) }
     }
 
     @Test fun minimumScrimProtectsAllTextEvenOverWhiteArtwork() {
-        val background = Color.Black.copy(alpha = ArtistHeroTextScrimAlpha)
+        val background = Color.Black.copy(alpha = AlbumHeroScrimAlpha)
             .compositeOver(Color.White)
         val title = Color(0xFFF7F8FA)
         val eyebrow = Color.White.copy(alpha = 0.8f).compositeOver(background)

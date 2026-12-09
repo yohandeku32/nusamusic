@@ -170,7 +170,9 @@ internal fun ImmersiveMusicLibrary(
     modifier: Modifier = Modifier,
     onChooseMusicFolder: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
-    loadArtwork: Boolean = isVisible
+    loadArtwork: Boolean = isVisible,
+    albumArtwork: (@Composable (Song, Modifier) -> Unit)? = null,
+    animatedAlbumArtworkEnabled: Boolean = true
 ) {
     val palette = immersiveColors(lightMode)
     val context = LocalContext.current
@@ -181,6 +183,7 @@ internal fun ImmersiveMusicLibrary(
     }
     var search by rememberSaveable { mutableStateOf("") }
     var focus by remember { mutableStateOf<LibraryFocus?>(null) }
+    var openedAlbumSong by remember { mutableStateOf<Song?>(null) }
     var sort by rememberSaveable {
         mutableStateOf(runCatching {
             prefs.getString("immersive_library_sort", null)?.let { ImmersiveSort.valueOf(it) }
@@ -303,6 +306,34 @@ internal fun ImmersiveMusicLibrary(
     BackHandler(enabled = focus != null) {
         focus = null
         search = ""
+    }
+
+    val albumSong = openedAlbumSong
+    if (albumSong != null && albumArtwork != null) {
+        val albumTracks = remember(albumSong, songs) {
+            songs.filter { track ->
+                track.album.trim().equals(albumSong.album.trim(), ignoreCase = true) &&
+                    if (albumSong.albumId > 0) track.albumId == albumSong.albumId
+                    else track.artist.trim().equals(albumSong.artist.trim(), ignoreCase = true)
+            }.distinctBy(Song::uri)
+        }
+        if (albumTracks.isNotEmpty()) {
+            ImmersiveAlbumPage(
+                title = albumSong.album.trim(),
+                artist = albumSong.artist,
+                tracks = albumTracks,
+                currentSong = currentSong,
+                visible = isVisible,
+                animatedArtworkEnabled = animatedAlbumArtworkEnabled,
+                bottomContentPadding = bottomContentPadding + 16.dp,
+                onBack = { openedAlbumSong = null },
+                onPlay = onPlay,
+                artwork = { track, tile -> artwork(track, tile, loadArtwork, 0) },
+                coverArtwork = albumArtwork,
+                modifier = modifier
+            )
+            return
+        }
     }
 
     // New window: only text rendering and search filtering are active while
@@ -564,7 +595,9 @@ internal fun ImmersiveMusicLibrary(
                                 onShare = { onShare(song) },
                                 onDelete = { deleteCandidate = song },
                                 onAlbum = {
-                                    if (song.album.isNotBlank()) {
+                                    if (song.album.isNotBlank() && albumArtwork != null) {
+                                        openedAlbumSong = song
+                                    } else if (song.album.isNotBlank()) {
                                         focus = LibraryFocus(FocusType.ALBUM, song.album)
                                         search = ""
                                     }
