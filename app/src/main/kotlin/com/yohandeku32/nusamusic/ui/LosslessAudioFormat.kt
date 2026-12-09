@@ -17,7 +17,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yohandeku32.nusamusic.data.AudioCodecInfo
 import java.text.NumberFormat
-import kotlin.math.roundToInt
 
 internal val AudioCodecInfo.losslessCodecLabel: String?
     get() = losslessCodecName
@@ -27,35 +26,36 @@ internal fun LosslessAudioFormat(
     info: AudioCodecInfo?,
     contentColor: Color,
     modifier: Modifier = Modifier,
-    showStreamDetails: Boolean = false,
-    bitrateBps: Int? = null
+    showStreamDetails: Boolean = false
 ) {
     val format = info ?: return
     val codec = format.losslessCodecLabel ?: return
     val bitDepth = format.bitDepth?.takeIf { it > 0 }
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
-    val details = remember(format, showStreamDetails, bitrateBps, locale) {
+    val details = remember(format, showStreamDetails, locale) {
         buildList {
             add(codec)
             bitDepth?.let { add("$it-bit") }
             if (showStreamDetails) {
                 val number = NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 3 }
                 format.sampleRateHz?.takeIf { it > 0 }?.let { add(number.format(it / 1000.0) + " kHz") }
-                bitrateBps?.takeIf { it > 0 }?.let { add(number.format((it / 1000.0).roundToInt()) + " kbps") }
             }
         }.joinToString(" · ")
     }
 
+    val fontSize = if (showStreamDetails) 10.sp else 11.sp
+    val lineHeight = if (showStreamDetails) 12.sp else 13.sp
+
     Row(
         modifier,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (showStreamDetails) 6.dp else 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = if (format.isHiRes) "Hi-Res" else "Lossless",
             color = contentColor,
-            fontSize = 11.sp,
-            lineHeight = 13.sp,
+            fontSize = fontSize,
+            lineHeight = lineHeight,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             modifier = Modifier
@@ -63,13 +63,16 @@ internal fun LosslessAudioFormat(
                     1.dp, contentColor.copy(alpha = 0.34f),
                     if (showStreamDetails) RoundedCornerShape(5.dp) else RoundedCornerShape(percent = 50)
                 )
-                .padding(horizontal = 7.dp, vertical = 3.dp)
+                .padding(
+                    horizontal = if (showStreamDetails) 5.dp else 7.dp,
+                    vertical = if (showStreamDetails) 2.dp else 3.dp
+                )
         )
         Text(
             text = details,
             color = contentColor.copy(alpha = 0.72f),
-            fontSize = 11.sp,
-            lineHeight = 13.sp,
+            fontSize = fontSize,
+            lineHeight = lineHeight,
             maxLines = if (showStreamDetails) 2 else 1,
             overflow = if (showStreamDetails) TextOverflow.Ellipsis else TextOverflow.Clip
         )
