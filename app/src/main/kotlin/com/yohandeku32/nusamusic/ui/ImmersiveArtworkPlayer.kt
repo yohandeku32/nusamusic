@@ -23,7 +23,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,8 +37,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -820,8 +817,7 @@ private fun ImmersiveOverlayActionPill(
                     .padding(horizontal = 3.dp)
                     .height(48.dp)
                     .graphicsLayer { alpha = lyricsVisibility }
-                    .blur(2.dp, BlurredEdgeTreatment.Unbounded)
-                    .background(ink.copy(alpha = 0.05f), RoundedCornerShape(percent = 50))
+                    .immersiveGlassPill(radius = 7.dp)
             )
         }
         Row(

@@ -33,12 +33,10 @@ import kotlinx.coroutines.delay
 internal fun AppleAlbumAnimatedHero(
     url: String,
     modifier: Modifier = Modifier,
-    onFirstFrame: () -> Unit,
     onUnavailable: () -> Unit
 ) {
     val context = LocalContext.current
     var firstFrame by remember(url) { mutableStateOf(false) }
-    val notifyFirstFrame by rememberUpdatedState(onFirstFrame)
     val notifyUnavailable by rememberUpdatedState(onUnavailable)
 
     val player = remember(url) {
@@ -68,7 +66,6 @@ internal fun AppleAlbumAnimatedHero(
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() {
                 firstFrame = true
-                notifyFirstFrame()
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 notifyUnavailable()
