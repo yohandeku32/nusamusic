@@ -183,7 +183,9 @@ import com.yohandeku32.nusamusic.ui.CdSongGrid
 import com.yohandeku32.nusamusic.ui.CdPlayer
 import com.yohandeku32.nusamusic.ui.TurntablePlayer
 import com.yohandeku32.nusamusic.ui.VinylLyricsSection
+import com.yohandeku32.nusamusic.ui.LosslessAudioFormat
 import com.yohandeku32.nusamusic.ui.VinylQualityBadge
+import com.yohandeku32.nusamusic.ui.losslessCodecLabel
 import com.yohandeku32.nusamusic.ui.rememberVinylWaveform
 import com.yohandeku32.nusamusic.ui.VinylPaper
 import androidx.compose.ui.semantics.semantics
@@ -3899,7 +3901,6 @@ private fun PrototypeAlbumRecordCard(
 
 private enum class AudioQualityBadge {
     LOSSLESS,
-    HI_RES,
     DOLBY
 }
 
@@ -3940,12 +3941,11 @@ private fun AudioQualityPill(
     }
 
     val info = codecInfo
-    val isLossless = info?.codecName == "Apple Lossless" || info?.codecName == "FLAC"
+    val isLossless = info?.losslessCodecLabel != null
     val isHiRes = isLossless && info?.isHiRes == true
     val isDolby = info?.isDolby == true
     val badge = when {
         isDolby -> AudioQualityBadge.DOLBY
-        isHiRes -> AudioQualityBadge.HI_RES
         isLossless -> AudioQualityBadge.LOSSLESS
         else -> null
     }
@@ -3963,55 +3963,33 @@ private fun AudioQualityPill(
         animationSpec = tween(durationMillis = 240),
         label = "audioQualityBadge"
     ) { visibleBadge ->
-        if (vinyl) {
-            if (visibleBadge != null) {
-                VinylQualityBadge(
-                    label = when (visibleBadge) {
-                        AudioQualityBadge.HI_RES -> "Hi-Res"
-                        AudioQualityBadge.LOSSLESS -> "Lossless"
-                        AudioQualityBadge.DOLBY -> "Dolby Atmos"
-                    },
-                    enabled = metadataMatchesSong && info != null,
-                    onClick = { showMetadataDialog = true }
-                )
-            }
-            return@Crossfade
-        }
         when (visibleBadge) {
-            AudioQualityBadge.LOSSLESS,
-            AudioQualityBadge.HI_RES -> {
-                val hiRes = visibleBadge == AudioQualityBadge.HI_RES
-                Box(
+            AudioQualityBadge.LOSSLESS -> {
+                val ink = when {
+                    vinyl -> Color(0xFF242424)
+                    immersive && immersiveLightMode -> Color(0xFF171A20)
+                    immersive -> Color.White
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
+                LosslessAudioFormat(
+                    info = info,
+                    contentColor = ink,
                     modifier = Modifier
-                        .padding(top = if (immersive) 0.dp else 4.dp)
-                        .then(
-                            if (immersive) Modifier.immersiveGlassPill(7.dp, immersiveLightMode)
-                            else Modifier
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                                )
-                        )
+                        .sizeIn(minHeight = if (vinyl) 44.dp else 0.dp)
                         .clickable(enabled = metadataMatchesSong && info != null) {
                             showMetadataDialog = true
                         }
-                        .padding(horizontal = 9.dp, vertical = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = if (hiRes) "Hi-Res" else "Lossless",
-                            fontSize = if (immersive) 11.sp else 10.sp,
-                            lineHeight = if (immersive) 13.sp else 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (immersive) {
-                                if (immersiveLightMode) Color(0xFF171A20) else Color.White
-                            } else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
+                )
             }
             AudioQualityBadge.DOLBY -> {
+                if (vinyl) {
+                    VinylQualityBadge(
+                        label = "Dolby Atmos",
+                        enabled = metadataMatchesSong && info != null,
+                        onClick = { showMetadataDialog = true }
+                    )
+                    return@Crossfade
+                }
                 Box(
                     modifier = Modifier
                         .padding(top = if (immersive) 0.dp else 4.dp)
