@@ -956,22 +956,28 @@ private fun ImmersiveOverlayActionPill(
 ) {
     val ink = if (lightMode) Color(0xFF171A20) else Color.White
     BoxWithConstraints(modifier.clipToBounds()) {
-        val actionWidth = if (showLibraryActions) 50.dp else {
-            val count = miniPlayerNavigationActionCount(lyricsEnabled, onOpenQueue != null, castButton != null)
-            50.dp.coerceAtMost(maxWidth / count)
-        }
-        if (showBackground) {
-            val surface = if (showLibraryActions) {
-                Modifier.matchParentSize().navigationGlassSurface(if (lightMode) 1f else 0f)
-            } else {
-                Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 3.dp)
+        val actionCount = miniPlayerNavigationActionCount(lyricsEnabled, onOpenQueue != null, castButton != null)
+        val actionWidth = if (showLibraryActions) 50.dp else 50.dp.coerceAtMost(maxWidth / actionCount)
+        val homeDiameter = 48.dp.coerceAtMost(actionWidth)
+        if (showBackground && showLibraryActions) {
+            Box(Modifier.matchParentSize().navigationGlassSurface(if (lightMode) 1f else 0f))
+        } else if (showBackground && actionCount > 1) {
+            // Match SpaceEvenly below so the upper-level layout stays centered.
+            val gap = ((maxWidth - actionWidth * actionCount) / (actionCount + 1)).coerceAtLeast(0.dp)
+            val edge = gap + (actionWidth - homeDiameter) / 2
+            Box(
+                Modifier.align(Alignment.Center).fillMaxWidth()
+                    .padding(start = actionWidth + gap * 1.5f + 1.dp, end = edge)
                     .height(48.dp).immersiveGlassPill()
-            }
-            Box(surface)
+            )
         }
         Row(Modifier.fillMaxSize(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
             if (!showLibraryActions) {
-                Box(Modifier.width(actionWidth).onGloballyPositioned(onLeadingPositioned)) {
+                Box(
+                    Modifier.width(actionWidth).onGloballyPositioned(onLeadingPositioned),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (showBackground) Box(Modifier.size(homeDiameter).immersiveGlassPill())
                     ImmersiveAction(
                         lightMode, Icons.Outlined.Home,
                         immersiveText("Beranda", "Home"),
