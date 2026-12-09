@@ -67,9 +67,10 @@ internal fun ImmersiveMiniPlayerControls(
                 }
                 if (showTitles) {
                     Column(Modifier.weight(1f)) {
-                        Text(title, color = ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        Text(title, color = ink, fontSize = 13.sp, lineHeight = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(artist, color = ink.copy(alpha = 0.72f), fontSize = 11.sp,
+                        Text(artist, color = ink.copy(alpha = 0.72f), fontSize = 11.sp, lineHeight = 13.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }

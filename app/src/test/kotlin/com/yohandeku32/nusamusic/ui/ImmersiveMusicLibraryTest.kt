@@ -13,6 +13,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -48,6 +49,7 @@ class ImmersiveMusicLibraryTest {
         Song(index, "Track %02d".format(Locale.ROOT, index), "Artist $index", "Album $index",
             "content://music/$index", 180_000L, index)
     }
+    private val librarySongs = mutableStateOf(songs)
     private var played: Song? = null
     private var next: Song? = null
     private var shared: Song? = null
@@ -65,7 +67,7 @@ class ImmersiveMusicLibraryTest {
         empty: Boolean = false, access: Boolean = true, importEnabled: Boolean = false,
         activeSong: Song? = songs.first()) {
         ImmersiveMusicLibrary(
-            songs = if (empty) emptyList() else songs, currentSong = activeSong, isPlaying = true,
+            songs = if (empty) emptyList() else librarySongs.value, currentSong = activeSong, isPlaying = true,
             isVisible = visible, lightMode = light, hasMusicAccess = access,
             isScanning = false, emptyMessage = "No music yet",
             onReturnToPlayer = { returns++ },
@@ -282,6 +284,39 @@ class ImmersiveMusicLibraryTest {
         compose.onNodeWithContentDescription("Back").performClick()
         assertEquals(1, returns)
         assertEquals("1 song", librarySongCount(1))
+    }
+
+    @Test fun opensNewestFirstAndRepositionsAtTheTopWhenRefreshing() {
+        librarySongs.value = songs.map { it.copy(dateAddedMs = it.id) }
+        show(activeSong = null)
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Track 40").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Track 40").assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("Sort songs").performClick()
+        compose.onNodeWithText("Title A–Z").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Track 01").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(20)
+        compose.onNodeWithContentDescription("Refresh library").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Track 40").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Track 40").assertIsDisplayed()
+        assertEquals(1, refreshes)
+
+        val newest = songs.last().copy(
+            id = 41L, title = "Latest track", uri = "content://music/41", dateAddedMs = 41L
+        )
+        compose.runOnIdle { librarySongs.value += newest }
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText(newest.title).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(newest.title).assertIsDisplayed()
+        compose.onNodeWithText("Play all").performClick()
+        assertEquals(newest, played)
     }
 
     private fun assertLastTrackAboveNavigation(name: String) {
