@@ -32,6 +32,7 @@ import com.composables.icons.lucide.Shuffle
 import com.yohandeku32.nusamusic.data.AppleMusicAlbumInfo
 import com.yohandeku32.nusamusic.data.AppleMusicAlbumInfoLoader
 import com.yohandeku32.nusamusic.data.AppleMusicAnimatedArtworkLoader
+import com.yohandeku32.nusamusic.data.AudioCodecInfo
 import com.yohandeku32.nusamusic.data.AudioCodecLoader
 import com.yohandeku32.nusamusic.model.Song
 import java.util.Locale
@@ -82,6 +83,11 @@ internal fun ImmersiveAlbumPage(
 
     val context = LocalContext.current
     val trackUris = remember(tracks) { tracks.map(Song::uri).toHashSet() }
+    val formatUri = currentSong?.uri?.takeIf { it in trackUris } ?: coverSong.uri
+    var audioFormat by remember(formatUri) { mutableStateOf(AudioCodecLoader.cached(formatUri)) }
+    LaunchedEffect(visible, formatUri, context) {
+        if (visible) audioFormat = AudioCodecLoader.load(context, formatUri)
+    }
     LaunchedEffect(visible, listState, trackUris, context) {
         if (!visible) return@LaunchedEffect
         snapshotFlow {
@@ -119,6 +125,7 @@ internal fun ImmersiveAlbumPage(
                     title = albumTitle,
                     artist = artistName,
                     metadata = metadata,
+                    audioFormat = audioFormat,
                     motionUrls = if (visible && lifecycle.isAtLeast(Lifecycle.State.STARTED)) {
                         motionUrls
                     } else emptyList()
@@ -225,6 +232,7 @@ private fun AlbumHeader(
     title: String,
     artist: String,
     metadata: String,
+    audioFormat: AudioCodecInfo?,
     motionUrls: List<String>,
     artwork: @Composable (Modifier) -> Unit
 ) {
@@ -272,6 +280,11 @@ private fun AlbumHeader(
             Spacer(Modifier.height(7.dp))
             Text(metadata, color = albumMuted, fontSize = 12.sp, lineHeight = 16.sp,
                 textAlign = TextAlign.Center)
+            LosslessAudioFormat(
+                info = audioFormat,
+                contentColor = albumInk,
+                modifier = Modifier.padding(top = 10.dp)
+            )
         }
     }
 }
