@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
@@ -217,7 +218,7 @@ private fun AlbumHeader(
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val coverHeight = (maxWidth * 1.22f).coerceIn(300.dp, 520.dp)
-        Box(Modifier.fillMaxWidth().height(coverHeight)) {
+        Box(Modifier.fillMaxWidth().height(coverHeight).clipToBounds()) {
             artwork(Modifier.matchParentSize())
             if (url != null) {
                 key(url) {
@@ -235,6 +236,7 @@ private fun AlbumHeader(
                     Brush.verticalGradient(
                         0.45f to Color.Transparent,
                         0.73f to Color.Black.copy(alpha = AlbumHeroScrimAlpha),
+                        0.94f to albumBackground,
                         1f to albumBackground
                     )
                 )

@@ -95,7 +95,10 @@ internal fun AppleAlbumAnimatedHero(
         factory = { ctx ->
             (android.view.LayoutInflater.from(ctx)
                 .inflate(R.layout.immersive_canvas_player_view, null, false) as PlayerView)
-                .apply { this.player = player }
+                .apply {
+                    clipToOutline = true
+                    this.player = player
+                }
         },
         update = { view ->
             if (view.player !== player) view.player = player
