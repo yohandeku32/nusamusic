@@ -7,6 +7,13 @@ data class AudioCodecInfo(
     val sampleRateHz: Int?,
     val bitDepth: Int?
 ) {
+    internal val losslessCodecName: String?
+        get() = when (codecName) {
+            "FLAC" -> "FLAC"
+            "Apple Lossless", "ALAC" -> "ALAC"
+            else -> null
+        }
+
     val isHiRes: Boolean
         get() = bitDepth != null && bitDepth >= 24
 

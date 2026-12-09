@@ -46,7 +46,7 @@ object AudioCodecLoader {
 
     fun requestHiResBadgeOnce(context: Context, uriString: String) {
         if (uriString.isBlank()) return
-        if (isHiResCached(uriString)) return
+        if (verifiedFormats.containsKey(uriString)) return
         synchronized(metadataCache) {
             if (metadataCache.containsKey(uriString)) return
         }
@@ -71,18 +71,19 @@ object AudioCodecLoader {
             }
         }
     }
-    // Compose observes the verified badge of each song separately. This makes
-    // already-visible rows update as soon as metadata becomes available,
-    // without recomposing the entire library or decoding its logo per row.
-    private val verifiedHiRes = mutableStateMapOf<String, Boolean>()
+    // Keep display metadata observable even if the bounded detail cache evicts it.
+    private val verifiedFormats = mutableStateMapOf<String, AudioCodecInfo>()
 
-    fun isHiResCached(uriString: String): Boolean = verifiedHiRes[uriString] == true
+    fun isHiResCached(uriString: String): Boolean = verifiedFormats[uriString]?.isHiRes == true
 
-    private suspend fun publishHiRes(uriString: String, info: AudioCodecInfo?) {
-        if (info?.isHiRes == true) withContext(Dispatchers.Main.immediate) {
-            verifiedHiRes[uriString] = true
+    internal fun qualityFormatCached(uriString: String): AudioCodecInfo? = verifiedFormats[uriString]
+
+    private fun AudioCodecInfo.hasQualityBadge() = isHiRes || losslessCodecName != null
+
+    private suspend fun publishBadge(uriString: String, info: AudioCodecInfo) =
+        withContext(Dispatchers.Main.immediate) {
+            verifiedFormats[uriString] = info
         }
-    }
     private const val HI_RES_PREFS = "hi_res_index_v1"
     private const val HI_RES_TTL_MS = 14L * 24 * 60 * 60 * 1_000
 
@@ -91,21 +92,19 @@ object AudioCodecLoader {
             .digest(uri.toByteArray(Charsets.UTF_8))
             .take(12).joinToString("") { "%02x".format(it) }
 
-    // Only persist confirmed bit depths; an audio file extension alone
-    // cannot prove that a track qualifies for the Hi-Res badge.
+    // Only persist inspected codecs and measured bit depths. An unknown bit depth stays absent.
     private fun decodeStored(record: String?, now: Long): AudioCodecInfo? {
         val parts = record?.split('|') ?: return null
         if (parts.size != 4 || (parts[0].toLongOrNull() ?: 0L) <= now) return null
         val bits = parts[3].toIntOrNull() ?: return null
-        if (bits < 24) return null
         return AudioCodecInfo(
             codecName = parts[1],
             sampleRateHz = parts[2].toIntOrNull()?.takeIf { it > 0 },
-            bitDepth = bits
-        )
+            bitDepth = bits.takeIf { it > 0 }
+        ).takeIf { it.hasQualityBadge() }
     }
 
-    private fun savedHiRes(context: Context, uri: String): AudioCodecInfo? =
+    private fun savedBadge(context: Context, uri: String): AudioCodecInfo? =
         decodeStored(
             context.applicationContext.getSharedPreferences(
                 HI_RES_PREFS, Context.MODE_PRIVATE
@@ -113,9 +112,8 @@ object AudioCodecLoader {
             System.currentTimeMillis()
         )
 
-    private fun saveHiRes(context: Context, uri: String, info: AudioCodecInfo) {
-        if (!info.isHiRes) return
-        val record = "${System.currentTimeMillis() + HI_RES_TTL_MS}|${info.codecName}|${info.sampleRateHz ?: -1}|${info.bitDepth}"
+    private fun saveBadge(context: Context, uri: String, info: AudioCodecInfo) {
+        val record = "${System.currentTimeMillis() + HI_RES_TTL_MS}|${info.codecName}|${info.sampleRateHz ?: -1}|${info.bitDepth ?: -1}"
         context.applicationContext.getSharedPreferences(HI_RES_PREFS, Context.MODE_PRIVATE)
             .edit().putString(persistKey(uri), record).apply()
     }
@@ -146,7 +144,7 @@ object AudioCodecLoader {
         withContext(Dispatchers.Main.immediate) {
             // One Compose snapshot notification rather than thousands of
             // separate row invalidations during library startup.
-            verifiedHiRes.putAll(restored.mapValues { true })
+            verifiedFormats.putAll(restored)
         }
     }
 
@@ -161,9 +159,9 @@ object AudioCodecLoader {
                     return@withContext metadataCache[uriString]
                 }
             }
-            savedHiRes(context, uriString)?.let { saved ->
+            savedBadge(context, uriString)?.let { saved ->
                 synchronized(metadataCache) { metadataCache[uriString] = saved }
-                publishHiRes(uriString, saved)
+                publishBadge(uriString, saved)
                 return@withContext saved
             }
             metadataPermit.withPermit {
@@ -176,9 +174,9 @@ object AudioCodecLoader {
                 }
                 val info = inspect(context, uriString)
                 synchronized(metadataCache) { metadataCache[uriString] = info }
-                if (info?.isHiRes == true) {
-                    saveHiRes(context, uriString, info)
-                    publishHiRes(uriString, info)
+                if (info != null && info.hasQualityBadge()) {
+                    saveBadge(context, uriString, info)
+                    publishBadge(uriString, info)
                 }
                 info
             }
