@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -707,16 +708,19 @@ private fun ImmersiveTrackRow(
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false))
             }
-            LosslessAudioFormat(
-                info = audioFormat,
-                contentColor = palette.primaryText,
-                modifier = Modifier.padding(top = 4.dp),
-                solidBadge = true
-            )
         }
         Spacer(Modifier.width(7.dp))
         val duration = remember(song.durationMs) { librarySongDuration(song.durationMs) }
-        Text(duration, color = palette.secondaryText, fontSize = 10.5.sp)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            audioFormat?.let { LibraryQualityBadge(it.isHiRes) }
+            Text(
+                duration, color = palette.secondaryText, fontSize = 10.5.sp,
+                lineHeight = 13.sp, maxLines = 1
+            )
+        }
         Box {
             IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(38.dp)) {
                 Icon(Icons.Rounded.MoreHoriz, libraryText("Opsi lainnya untuk ${song.title}", "More options for ${song.title}"),
@@ -747,6 +751,22 @@ private fun ImmersiveTrackRow(
             }
         }
     }
+}
+
+@Composable
+private fun LibraryQualityBadge(hiRes: Boolean) {
+    Text(
+        text = if (hiRes) "HR" else "HQ",
+        color = if (hiRes) Color(0xFF251803) else Color(0xFF091A2D),
+        fontSize = 9.sp,
+        fontWeight = FontWeight.Bold,
+        lineHeight = 11.sp,
+        maxLines = 1,
+        modifier = Modifier
+            .background(if (hiRes) Color(0xFFE7B64F) else Color(0xFF79B7FF), RoundedCornerShape(4.dp))
+            .padding(horizontal = 5.dp, vertical = 3.dp)
+            .clearAndSetSemantics { contentDescription = if (hiRes) "Hi-Res Audio" else "Lossless" }
+    )
 }
 
 private fun librarySongDuration(durationMs: Long): String {

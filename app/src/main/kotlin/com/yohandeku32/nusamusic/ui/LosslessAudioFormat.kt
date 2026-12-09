@@ -1,6 +1,5 @@
 package com.yohandeku32.nusamusic.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -23,17 +22,11 @@ internal val AudioCodecInfo.losslessCodecLabel: String?
 internal fun LosslessAudioFormat(
     info: AudioCodecInfo?,
     contentColor: Color,
-    modifier: Modifier = Modifier,
-    solidBadge: Boolean = false
+    modifier: Modifier = Modifier
 ) {
     val format = info ?: return
-    val codec = format.losslessCodecLabel ?: format.codecName.takeIf { solidBadge && format.isHiRes } ?: return
+    val codec = format.losslessCodecLabel ?: return
     val bitDepth = format.bitDepth?.takeIf { it > 0 }
-    val shape = RoundedCornerShape(percent = 50)
-    val badgeColor = if (format.isHiRes) Color(0xFFE7B64F) else Color(0xFF79B7FF)
-    val badgeInk = if (format.isHiRes) Color(0xFF251803) else Color(0xFF091A2D)
-    val badgeSurface = if (solidBadge) Modifier.background(badgeColor, shape)
-        else Modifier.border(1.dp, contentColor.copy(alpha = 0.34f), shape)
 
     Row(
         modifier,
@@ -42,12 +35,13 @@ internal fun LosslessAudioFormat(
     ) {
         Text(
             text = if (format.isHiRes) "Hi-Res" else "Lossless",
-            color = if (solidBadge) badgeInk else contentColor,
+            color = contentColor,
             fontSize = 11.sp,
             lineHeight = 13.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
-            modifier = badgeSurface
+            modifier = Modifier
+                .border(1.dp, contentColor.copy(alpha = 0.34f), RoundedCornerShape(percent = 50))
                 .padding(horizontal = 7.dp, vertical = 3.dp)
         )
         Text(
