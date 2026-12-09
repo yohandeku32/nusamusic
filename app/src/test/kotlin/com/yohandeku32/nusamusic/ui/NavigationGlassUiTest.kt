@@ -97,6 +97,7 @@ class NavigationGlassUiTest {
                         onHome = { library.value = false }, onLibraryClose = { library.value = false },
                         libraryOpen = library.value, libraryLightMode = light,
                         discoveryOpen = discovery.value,
+                        onDiscoveryClose = { discovery.value = false },
                         discoveryContent = { Box(Modifier.fillMaxSize().background(Color.Black)) },
                         glassArtworkColor = background.value, liquidGlassEnabled = enabled.value,
                         libraryContent = { _, _ ->
@@ -290,6 +291,33 @@ class NavigationGlassUiTest {
         compose.runOnIdle { assertTrue(discovery.value) }
         compose.onNodeWithTag("library-during-swipe").assertDoesNotExist()
         compose.onNodeWithContentDescription("Expand player").assertIsDisplayed()
+    }
+
+    @Test fun returningFromArtistKeepsPlayerActionsAtTheirOriginalHorizontalPosition() {
+        player(miniPlayer = true, playbackQueue = true)
+        val lyrics = compose.onNodeWithContentDescription("Open lyrics")
+        val initialLeft = lyrics.getUnclippedBoundsInRoot().left.value
+        val player = compose.onNodeWithTag("navigation-preview")
+        player.performTouchInput {
+            swipe(Offset(width * 0.2f, 150f), Offset(width * 0.8f, 150f), durationMillis = 350)
+        }
+        settle()
+        player.performTouchInput {
+            swipe(Offset(width * 0.8f, 150f), Offset(width * 0.2f, 150f), durationMillis = 350)
+        }
+        compose.mainClock.advanceTimeBy(160)
+        compose.waitForIdle()
+        assertEquals(initialLeft, lyrics.getUnclippedBoundsInRoot().left.value, 1f)
+        settle()
+        assertEquals(initialLeft, lyrics.getUnclippedBoundsInRoot().left.value, 1f)
+    }
+
+    @Test fun dockBlurRampsInBeforeTheGestureSettles() {
+        assertEquals(0f, miniPlayerBlurFraction(0f), 0f)
+        assertTrue(miniPlayerBlurFraction(0.35f) in 0.01f..0.49f)
+        assertEquals(0.5f, miniPlayerBlurFraction(0.5f), 0.001f)
+        assertTrue(miniPlayerBlurFraction(0.65f) in 0.51f..0.99f)
+        assertEquals(1f, miniPlayerBlurFraction(1f), 0.001f)
     }
 
     @Test fun fullPlayerShrinksWithTheFingerAndRestoresAfterReversingTheSwipe() {
