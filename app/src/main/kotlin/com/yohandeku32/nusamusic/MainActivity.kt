@@ -3935,16 +3935,18 @@ private fun AudioQualityPill(
     var resolvedCodecUri by remember(song?.uri) {
         mutableStateOf(if (initialCodec != null) song?.uri else null)
     }
+    var bitrateBps by remember(song?.uri) { mutableStateOf<Int?>(null) }
     var showMetadataDialog by remember(song?.uri) { mutableStateOf(false) }
 
-    LaunchedEffect(song?.uri) {
-        val targetUri = song?.uri
-        if (targetUri == null) {
+    LaunchedEffect(song?.uri, immersive) {
+        val track = song
+        if (track == null) {
             codecInfo = null
             resolvedCodecUri = null
             return@LaunchedEffect
         }
 
+        val targetUri = track.uri
         // Keep the previous badge visible while the next file is inspected. Replacing
         // it only after loading prevents a blank frame when tracks change.
         val loaded = AudioCodecLoader.load(
@@ -3953,6 +3955,9 @@ private fun AudioQualityPill(
         )
         codecInfo = loaded
         resolvedCodecUri = targetUri
+        if (immersive && loaded?.losslessCodecLabel != null) {
+            bitrateBps = AudioCodecLoader.loadPlaybackBitrate(context, track)
+        }
     }
 
     val info = codecInfo
@@ -3989,6 +3994,8 @@ private fun AudioQualityPill(
                 LosslessAudioFormat(
                     info = info,
                     contentColor = ink,
+                    showStreamDetails = immersive,
+                    bitrateBps = bitrateBps,
                     modifier = Modifier
                         .sizeIn(minHeight = if (vinyl) 44.dp else 0.dp)
                         .clickable(enabled = metadataMatchesSong && info != null) {
