@@ -158,21 +158,11 @@ internal fun ImmersiveArtworkPlayer(
     var portalMounted by remember { mutableStateOf(false) }
     var lastOverlayIsLibrary by remember { mutableStateOf(false) }
     val overlayOpen = discoveryOpen || libraryOpen
-    var dockBlurReady by remember { mutableStateOf(false) }
-    LaunchedEffect(overlayOpen, portalSettled, dragActive, dockBackdrop) {
-        dockBlurReady = false
-        if (overlayOpen && portalSettled && !dragActive && dockBackdrop != null) {
-            // Let the final animation frame present before recording the page for blur.
-            withFrameNanos { }
-            withFrameNanos { }
-            dockBlurReady = true
-        }
-    }
-    val settledDockBackdrop = dockBackdrop.takeIf { dockBlurReady && overlayOpen && portalSettled && !dragActive }
     val detailsOpen = lyricsOpen || queueOpen
     // Make the first overlay frame part of the tap recomposition, instead
     // of waiting for LaunchedEffect to mount the portal a frame later.
     val portalVisible = overlayOpen || portalMounted
+    val visibleDockBackdrop = dockBackdrop.takeIf { portalVisible || previewingLibrary }
     val presentingLibrary = if (overlayOpen) libraryOpen else previewingLibrary || lastOverlayIsLibrary
     LaunchedEffect(discoveryOpen, libraryOpen) {
         if (overlayOpen) {
@@ -247,14 +237,16 @@ internal fun ImmersiveArtworkPlayer(
                     val drag = direction ?: if (change.pressed) continue else break
                     val travel = when (drag) {
                         ArtworkDrag.Down -> (size.height * 0.40f).coerceIn(180.dp.toPx(), 320.dp.toPx())
-                        else -> (size.width * 0.62f).coerceAtLeast(145.dp.toPx())
+                        ArtworkDrag.Left -> (size.width * 0.62f).coerceAtLeast(145.dp.toPx())
+                        ArtworkDrag.Right -> (size.width * 0.9f).coerceAtLeast(200.dp.toPx())
                     }
                     val offset = when (drag) {
                         ArtworkDrag.Down -> distance.y
                         ArtworkDrag.Left -> -distance.x
                         ArtworkDrag.Right -> distance.x
                     }
-                    dragFraction = ((offset - slop) / travel).coerceIn(0f, 1f)
+                    val maxPreview = if (drag == ArtworkDrag.Right) 0.42f else 1f
+                    dragFraction = ((offset - slop) / travel).coerceIn(0f, maxPreview)
                     change.consume()
                     if (!change.pressed) {
                         commit = when (drag) {
@@ -662,7 +654,7 @@ internal fun ImmersiveArtworkPlayer(
                             Modifier.align(Alignment.CenterHorizontally)
                                 .size(navigationWidth, 56.dp)
                                 .onGloballyPositioned { coordinates ->
-                                    if (!isCollapsing || navigationPillBounds == null) {
+                                    if ((!isCollapsing && openingDrag == null) || navigationPillBounds == null) {
                                         val bounds = coordinates.boundsInRoot()
                                         if (navigationPillBounds != bounds) navigationPillBounds = bounds
                                     }
@@ -740,10 +732,10 @@ internal fun ImmersiveArtworkPlayer(
                 },
                 modifier = Modifier.fillMaxSize().zIndex(
                     if (revealLibraryBehindPlayer && (!overlayOpen || !portalSettled || dragActive)) -1f else 0f
-                ).then(if (settledDockBackdrop == null) Modifier else Modifier.drawWithContent {
+                ).then(if (visibleDockBackdrop == null) Modifier else Modifier.drawWithContent {
                     if (drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
-                        settledDockBackdrop.record { this@drawWithContent.drawContent() }
-                        drawLayer(settledDockBackdrop)
+                        visibleDockBackdrop.record { this@drawWithContent.drawContent() }
+                        drawLayer(visibleDockBackdrop)
                     } else {
                         drawContent()
                     }
@@ -756,6 +748,17 @@ internal fun ImmersiveArtworkPlayer(
         val root = playerBounds
         if (pill != null && root != null) {
             val usesDock = miniPlayerArtwork != null
+            val returningFromArtist = portalVisible && !presentingLibrary && (!overlayOpen || dragActive)
+            // The three player actions are centered in the untransformed viewport.
+            // Do not use a horizontally translated artwork position as their anchor.
+            val fullWidth = if (usesDock && !wide) {
+                navigationWidth.coerceAtMost((controlsViewport - horizontal * 2).coerceAtLeast(0.dp))
+            } else with(density) { pill.width.toDp() }
+            val fullWidthPx = with(density) { fullWidth.toPx() }
+            val fullLeft = if (usesDock && !wide) {
+                (root.width + contentInsets.getLeft(density, layoutDirection) -
+                    contentInsets.getRight(density, layoutDirection) - fullWidthPx) / 2f
+            } else pill.left - root.left
             val showFullNavigation by remember(usesDock) {
                 derivedStateOf { !usesDock || shownProgress() < 0.97f }
             }
@@ -764,9 +767,12 @@ internal fun ImmersiveArtworkPlayer(
                 val fullNavLight = if (presentingLibrary && portalVisible && !usesDock) libraryLightMode else lightMode
                 ImmersiveOverlayActionPill(
                     modifier = Modifier.absoluteOffset {
-                        IntOffset((pill.left - root.left).roundToInt(), (pill.top - root.top).roundToInt())
-                    }.size(with(density) { pill.width.toDp() }, 56.dp).graphicsLayer {
-                        if (usesDock) alpha = (1f - shownProgress() * 2.2f).coerceIn(0f, 1f)
+                        IntOffset(fullLeft.roundToInt(), (pill.top - root.top).roundToInt())
+                    }.size(fullWidth, 56.dp).graphicsLayer {
+                        if (usesDock) {
+                            val fade = if (returningFromArtist) 0.20f else 0.45f
+                            alpha = (1f - shownProgress() / fade).coerceIn(0f, 1f)
+                        }
                     },
                     showLibraryActions = !usesDock,
                     showBackground = usesDock || portalVisible,
@@ -804,8 +810,21 @@ internal fun ImmersiveArtworkPlayer(
                     val finalTop = root.height - bottomInsetPx -
                         with(overlayDensity) { (ImmersiveMiniDockHeight + 10.dp).toPx() }
                     val dockPosition = IntOffset(finalLeft.roundToInt(), finalTop.roundToInt())
+                    val dockWidthPx = with(overlayDensity) { width.toPx() }
+                    val dockHeightPx = with(overlayDensity) { ImmersiveMiniDockHeight.toPx() }
+                    val motion = MiniPlayerMotion(
+                        position = dockPosition,
+                        startTranslation = Offset(
+                            fullLeft + fullWidthPx / 2f - dockPosition.x - dockWidthPx / 2f,
+                            pill.center.y - root.top - dockPosition.y - dockHeightPx / 2f
+                        ),
+                        startScaleX = (fullWidthPx / dockWidthPx.coerceAtLeast(1f)).coerceIn(0.35f, 1f)
+                    )
                     val enabled by remember(overlayOpen) {
                         derivedStateOf { overlayOpen && shownProgress() >= 0.85f }
+                    }
+                    val dockMotionProgress: () -> Float = {
+                        if (returningFromArtist) 1f else shownProgress().coerceIn(0f, 1f)
                     }
                     Box(
                         Modifier.absoluteOffset { dockPosition }
@@ -814,14 +833,19 @@ internal fun ImmersiveArtworkPlayer(
                                 val progress = shownProgress().coerceIn(0f, 1f)
                                 // Only the compositor layer follows the finger. The mini player
                                 // stays measured at screen density and its final dimensions.
-                                alpha = ((progress - 0.16f) / 0.84f).coerceIn(0f, 1f)
-                                translationX = (pill.center.x - root.left - dockPosition.x - size.width / 2f) * (1f - progress)
-                                translationY = (pill.center.y - root.top - dockPosition.y - size.height / 2f) * (1f - progress)
-                                scaleX = 1f - (1f - (pill.width / size.width.coerceAtLeast(1f)).coerceIn(0.35f, 1f)) * (1f - progress)
-                                scaleY = 0.875f + 0.125f * progress
+                                alpha = if (returningFromArtist) ((progress - 0.25f) / 0.75f).coerceIn(0f, 1f)
+                                    else ((progress - 0.16f) / 0.84f).coerceIn(0f, 1f)
+                                val geometry = dockMotionProgress()
+                                translationX = motion.translationX(geometry)
+                                translationY = motion.translationY(geometry)
+                                scaleX = motion.scaleX(geometry)
+                                scaleY = motion.scaleY(geometry)
                             }
                     ) {
-                        MiniPlayerSurface(settledDockBackdrop, dockPosition, Modifier.matchParentSize())
+                        MiniPlayerSurface(
+                            visibleDockBackdrop, motion, dockMotionProgress, shownProgress,
+                            Modifier.matchParentSize()
+                        )
                         ImmersiveMiniPlayerControls(
                             title, artist, miniPlayerArtwork, hasSong, isPlaying,
                             Color.White, enabled, onHome, onPlayPause, onNext,

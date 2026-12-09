@@ -5,15 +5,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -23,32 +26,72 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun MiniPlayerSurface(
     backdrop: GraphicsLayer?,
-    backdropOffset: IntOffset,
+    motion: MiniPlayerMotion,
+    geometryProgress: () -> Float,
+    blurProgress: () -> Float,
     modifier: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(percent = 50)
     val tint = Color(0xFF191B20)
-    Box(modifier.clip(shape).border(1.dp, Color.White.copy(alpha = 0.18f), shape)) {
+    val blurRadius = with(LocalDensity.current) { 8.dp.toPx() }
+    val blur = remember(backdrop, blurRadius) {
+        if (backdrop == null) null else BlurEffect(blurRadius, blurRadius, TileMode.Clamp)
+    }
+    Box(
+        modifier.clip(shape)
+            .border(1.dp, Color.White.copy(alpha = 0.18f), shape)
+            .drawWithContent {
+                drawContent()
+                val glass = if (blur != null && drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
+                    miniPlayerBlurFraction(blurProgress())
+                } else 0f
+                drawRect(tint.copy(alpha = 1f - 0.22f * glass))
+            }
+    ) {
         if (backdrop != null) {
             Canvas(Modifier.matchParentSize().graphicsLayer {
-                val radius = 8.dp.toPx()
-                renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
+                val glass = miniPlayerBlurFraction(blurProgress())
+                // The blur kernel is reused. There is no blur pass while the pill is opaque.
+                alpha = if (glass > 0f) 1f else 0f
+                renderEffect = blur
+                clip = true
             }) {
-                // Sample the portal at the dock's position and blur only this small layer.
                 if (drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
-                    translate(-backdropOffset.x.toFloat(), -backdropOffset.y.toFloat()) {
-                        drawLayer(backdrop)
+                    val reveal = geometryProgress().coerceIn(0f, 1f)
+                    val scaleX = motion.scaleX(reveal)
+                    val scaleY = motion.scaleY(reveal)
+                    val left = motion.position.x + motion.translationX(reveal) + size.width * (1f - scaleX) / 2f
+                    val top = motion.position.y + motion.translationY(reveal) + size.height * (1f - scaleY) / 2f
+                    // Invert the dock transform so the content under the moving pill stays aligned.
+                    scale(1f / scaleX, 1f / scaleY, pivot = Offset.Zero) {
+                        translate(-left, -top) { drawLayer(backdrop) }
                     }
                 }
             }
         }
-        Box(Modifier.matchParentSize().background(tint.copy(alpha = if (backdrop == null) 1f else 0.78f)))
     }
+}
+
+internal data class MiniPlayerMotion(
+    val position: IntOffset,
+    val startTranslation: Offset,
+    val startScaleX: Float
+) {
+    fun translationX(progress: Float): Float = startTranslation.x * (1f - progress)
+    fun translationY(progress: Float): Float = startTranslation.y * (1f - progress)
+    fun scaleX(progress: Float): Float = startScaleX + (1f - startScaleX) * progress
+    fun scaleY(progress: Float): Float = 0.875f + 0.125f * progress
+}
+
+internal fun miniPlayerBlurFraction(progress: Float): Float {
+    val blend = ((progress - 0.2f) / 0.6f).coerceIn(0f, 1f)
+    return blend * blend * (3f - 2f * blend)
 }
 
 internal fun Modifier.miniPlayerProgress(
