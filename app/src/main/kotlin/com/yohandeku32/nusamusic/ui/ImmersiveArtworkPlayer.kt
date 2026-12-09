@@ -1,5 +1,6 @@
 package com.yohandeku32.nusamusic.ui
 
+import android.os.Build
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -39,11 +40,16 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onSizeChanged
@@ -52,6 +58,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -134,6 +141,9 @@ internal fun ImmersiveArtworkPlayer(
     val settleMiniPlayer = remember {
         spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 500f)
     }
+    val canBlurDock = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        LocalView.current.isHardwareAccelerated && miniPlayerArtwork != null
+    val dockBackdrop = if (canBlurDock) rememberGraphicsLayer() else null
     var portalSettled by remember { mutableStateOf(false) }
     val dragScope = rememberCoroutineScope()
     var dragActive by remember { mutableStateOf(false) }
@@ -146,6 +156,7 @@ internal fun ImmersiveArtworkPlayer(
     var portalMounted by remember { mutableStateOf(false) }
     var lastOverlayIsLibrary by remember { mutableStateOf(false) }
     val overlayOpen = discoveryOpen || libraryOpen
+    val settledDockBackdrop = dockBackdrop.takeIf { overlayOpen && portalSettled && !dragActive }
     val detailsOpen = lyricsOpen || queueOpen
     // Make the first overlay frame part of the tap recomposition, instead
     // of waiting for LaunchedEffect to mount the portal a frame later.
@@ -688,7 +699,14 @@ internal fun ImmersiveArtworkPlayer(
                 },
                 modifier = Modifier.fillMaxSize().zIndex(
                     if (revealLibraryBehindPlayer && (!overlayOpen || !portalSettled || dragActive)) -1f else 0f
-                )
+                ).then(if (settledDockBackdrop == null) Modifier else Modifier.drawWithContent {
+                    if (drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
+                        settledDockBackdrop.record { this@drawWithContent.drawContent() }
+                        drawLayer(settledDockBackdrop)
+                    } else {
+                        drawContent()
+                    }
+                })
             )
             }
         }
@@ -724,7 +742,16 @@ internal fun ImmersiveArtworkPlayer(
                 { slotModifier ->
                     ImmersiveMiniPlayerControls(
                         title, artist, miniPlayerArtwork, hasSong, isPlaying,
-                        navigationInk, miniEnabled, onHome, onPlayPause, onNext, slotModifier
+                        Color.White, miniEnabled, onHome, onPlayPause, onNext,
+                        onLyrics = onLyrics.takeIf { lyricsEnabled },
+                        onQueue = onOpenQueue?.let { openQueue ->
+                            {
+                                onHome()
+                                openQueue()
+                            }
+                        },
+                        playbackProgress = miniPlayerProgress,
+                        modifier = slotModifier
                     )
                 }
             } else null
@@ -738,7 +765,7 @@ internal fun ImmersiveArtworkPlayer(
                 glassOpacity = if (miniPlayerArtwork != null) reveal else if (portalVisible) 1f else 0f,
                 miniEnabled = miniEnabled,
                 miniPlayer = miniPlayer,
-                miniPlayerProgress = miniPlayerProgress,
+                miniPlayerBackdrop = settledDockBackdrop,
                 lightFraction = navigationLight,
                 ink = navigationInk,
                 lyricsEnabled = lyricsEnabled,
@@ -795,7 +822,7 @@ private fun ImmersiveOverlayActionPill(
     glassOpacity: Float,
     miniEnabled: Boolean,
     miniPlayer: (@Composable (Modifier) -> Unit)?,
-    miniPlayerProgress: (() -> Float)?,
+    miniPlayerBackdrop: GraphicsLayer?,
     lightFraction: Float,
     ink: Color,
     lyricsEnabled: Boolean,
@@ -829,15 +856,12 @@ private fun ImmersiveOverlayActionPill(
     val position = IntOffset(anchorX.roundToInt(), anchorY.roundToInt())
     Box(Modifier.absoluteOffset { position }.size(fullWidth, height).clipToBounds()) {
         if (glassOpacity > 0f) {
-            val surface = if (miniPlayer != null) {
-                Modifier.solidMiniPlayerSurface(
-                    playbackProgress = miniPlayerProgress,
-                    progressAlpha = ((miniReveal - 0.7f) / 0.3f).coerceIn(0f, 1f)
-                )
+            val surface = Modifier.matchParentSize().graphicsLayer { alpha = glassOpacity }
+            if (miniPlayer != null) {
+                MiniPlayerSurface(miniPlayerBackdrop, position, surface)
             } else {
-                Modifier.navigationGlassSurface(lightFraction)
+                Box(surface.navigationGlassSurface(lightFraction))
             }
-            Box(Modifier.matchParentSize().graphicsLayer { alpha = glassOpacity }.then(surface))
         }
         if (miniPlayer != null && lyricsVisibility > 0f) {
             Box(

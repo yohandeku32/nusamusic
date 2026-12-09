@@ -256,6 +256,8 @@ class NavigationGlassUiTest {
         compose.onNodeWithContentDescription("Library").assertDoesNotExist()
         compose.onNodeWithContentDescription("Settings").assertDoesNotExist()
         compose.onNodeWithContentDescription("Open lyrics").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Lyrics").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Playback queue").assertIsDisplayed()
         compose.onNodeWithContentDescription("Discover").assertDoesNotExist()
         compose.onNodeWithContentDescription("Expand player").assertIsDisplayed()
         compose.onAllNodesWithContentDescription("Play").onLast().performClick()
@@ -301,15 +303,15 @@ class NavigationGlassUiTest {
         compose.onNodeWithContentDescription("Open lyrics").assertIsDisplayed()
     }
 
-    @Test fun miniPlayerSurfaceIsOpaqueWhiteOnDarkPages() {
+    @Test fun miniPlayerSurfaceKeepsADarkTintOnDarkPages() {
         player(miniPlayer = true)
         compose.runOnIdle { discovery.value = true }
         settle()
         val bounds = compose.onNodeWithContentDescription("Expand player").getUnclippedBoundsInRoot()
-        val bitmap = image("mini-player-solid-white")
+        val bitmap = image("mini-player-dark-pill")
         val centerX = ((bounds.left.value + bounds.right.value) / 2).roundToInt()
-        assertEquals(Color.White.toArgb(), bitmap.getPixel(centerX, bounds.top.value.roundToInt() + 3))
-        assertEquals(Color.White.toArgb(), bitmap.getPixel(centerX, bounds.bottom.value.roundToInt() - 4))
+        val sample = Color(bitmap.getPixel(centerX, bounds.bottom.value.roundToInt() - 4))
+        assertTrue(sample.red in 0.04f..0.25f && sample.green in 0.04f..0.25f && sample.blue in 0.04f..0.25f)
         bitmap.recycle()
     }
 

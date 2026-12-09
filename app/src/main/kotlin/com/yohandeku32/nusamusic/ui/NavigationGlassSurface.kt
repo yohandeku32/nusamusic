@@ -1,31 +1,67 @@
 package com.yohandeku32.nusamusic.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 
-internal fun Modifier.solidMiniPlayerSurface(
-    playbackProgress: (() -> Float)?,
-    progressAlpha: Float
-): Modifier = background(Color.White, RoundedCornerShape(16.dp)).drawBehind {
-    if (playbackProgress == null || progressAlpha <= 0f) return@drawBehind
+@Composable
+internal fun MiniPlayerSurface(
+    backdrop: GraphicsLayer?,
+    backdropOffset: IntOffset,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(percent = 50)
+    val tint = Color(0xFF191B20)
+    Box(modifier.clip(shape).border(1.dp, Color.White.copy(alpha = 0.18f), shape)) {
+        if (backdrop != null) {
+            Canvas(Modifier.matchParentSize().graphicsLayer {
+                val radius = 8.dp.toPx()
+                renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
+            }) {
+                // Sample the portal at the dock's position and blur only this small layer.
+                if (drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
+                    translate(-backdropOffset.x.toFloat(), -backdropOffset.y.toFloat()) {
+                        drawLayer(backdrop)
+                    }
+                }
+            }
+        }
+        Box(Modifier.matchParentSize().background(tint.copy(alpha = if (backdrop == null) 1f else 0.78f)))
+    }
+}
 
-    val inset = 10.dp.toPx()
-    val trackWidth = (size.width - 2 * inset).coerceAtLeast(0f)
-    if (trackWidth == 0f) return@drawBehind
+internal fun Modifier.miniPlayerProgress(
+    playbackProgress: (() -> Float)?
+): Modifier = drawBehind {
+    if (playbackProgress == null || size.width <= 0f) return@drawBehind
+
+    val trackWidth = size.width
     val thickness = 2.dp.toPx()
-    val start = Offset(inset, size.height - 5.dp.toPx())
+    val start = Offset(0f, size.height - 3.dp.toPx())
     val radius = CornerRadius(thickness / 2)
     drawRoundRect(
-        color = Color(0xFFE2E0DE).copy(alpha = progressAlpha),
+        color = Color.White.copy(alpha = 0.19f),
         topLeft = start,
         size = Size(trackWidth, thickness),
         cornerRadius = radius
@@ -34,7 +70,7 @@ internal fun Modifier.solidMiniPlayerSurface(
     val filled = trackWidth * playbackProgress().coerceIn(0f, 1f)
     if (filled > 0f) {
         drawRoundRect(
-            color = Color(0xFF9B7049).copy(alpha = progressAlpha),
+            color = Color(0xFFDDAD77),
             topLeft = start,
             size = Size(filled, thickness),
             cornerRadius = radius
