@@ -13,7 +13,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
@@ -183,8 +183,8 @@ internal fun ImmersiveMusicLibrary(
     var focus by remember { mutableStateOf<LibraryFocus?>(null) }
     var sort by rememberSaveable {
         mutableStateOf(runCatching {
-            ImmersiveSort.valueOf(prefs.getString("immersive_library_sort", "TITLE") ?: "TITLE")
-        }.getOrDefault(ImmersiveSort.TITLE))
+            prefs.getString("immersive_library_sort", null)?.let { ImmersiveSort.valueOf(it) }
+        }.getOrNull() ?: ImmersiveSort.NEWEST)
     }
     var sortOpen by remember { mutableStateOf(false) }
     var searchDialogOpen by remember { mutableStateOf(false) }
@@ -206,16 +206,29 @@ internal fun ImmersiveMusicLibrary(
             wasSettledVisible = false
         }
     }
-    var visibleSongs by remember(songs) {
-        mutableStateOf(ImmersiveBaseOrderCache.get(songs, sort) ?: songs)
+    var displayedSongs by remember {
+        mutableStateOf(ImmersiveBaseOrderCache.get(songs, sort).takeIf { search.isBlank() })
     }
+    val visibleSongs = displayedSongs.orEmpty()
     val currentlyVisible by rememberUpdatedState(isVisible)
     // Prepare nearby rows before they enter the viewport and retain a short
     // window of previous rows when the user reverses the scroll.
-    val cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = 0.75f, behindFraction = 0.25f) }
-    val listState = rememberLazyListState(cacheWindow = cacheWindow)
+    val listState = remember {
+        LazyListState(cacheWindow = LazyLayoutCacheWindow(aheadFraction = 0.75f, behindFraction = 0.25f))
+    }
     val scrollScope = androidx.compose.runtime.rememberCoroutineScope()
     var pendingLocateSongId by remember { mutableStateOf<Long?>(null) }
+    fun selectSort(option: ImmersiveSort) {
+        if (sort == option) return
+        sort = option
+        prefs.edit().putString("immersive_library_sort", option.name).apply()
+    }
+    val refreshLibrary: () -> Unit = {
+        pendingLocateSongId = null
+        selectSort(ImmersiveSort.NEWEST)
+        listState.requestScrollToItem(0)
+        onScanMusic()
+    }
     // Locate by track ID: search and sorting can change the row index.
     val nowPlayingIndex = remember(visibleSongs, currentSong?.id) {
         visibleSongs.indexOfFirst { it.id == currentSong?.id }
@@ -267,16 +280,13 @@ internal fun ImmersiveMusicLibrary(
             // order immediately instead of a second sort and list reset.
             ImmersiveBaseOrderCache.put(songs, sort, result)
         }
-        // A mid-transition list replacement causes its LazyColumn to
-        // remeasure and fights the portal animation. Publish once settled.
-        snapshotFlow { currentlyVisible }.first { it }
-        visibleSongs = result
-        // Leave the position alone when a filtered Locate action is waiting.
-        // Otherwise the usual filter reset still starts at the first result.
-        if (pendingLocateSongId == null &&
-            (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0)) {
-            listState.scrollToItem(0)
-        }
+        // Keep existing rows during transitions. The first list can appear
+        // as soon as its order is ready without showing raw scan order.
+        if (displayedSongs != null) snapshotFlow { currentlyVisible }.first { it }
+        displayedSongs = result
+        // Apply the index with the new rows so Compose cannot anchor the
+        // viewport to a track that moved down after an insert or re-sort.
+        if (pendingLocateSongId == null) listState.requestScrollToItem(0)
     }
     LaunchedEffect(pendingLocateSongId, visibleSongs) {
         val songId = pendingLocateSongId ?: return@LaunchedEffect
@@ -388,7 +398,7 @@ internal fun ImmersiveMusicLibrary(
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(start = 8.dp)
                 )
-                IconButton(onClick = onScanMusic, enabled = !isScanning) {
+                IconButton(onClick = refreshLibrary, enabled = !isScanning) {
                     Icon(Icons.Rounded.Refresh, libraryText("Perbarui koleksi", "Refresh library"), tint = palette.primaryText)
                 }
                 if (onOpenSettings != null) {
@@ -411,8 +421,7 @@ internal fun ImmersiveMusicLibrary(
                                     if (sort == option) Icon(Icons.Rounded.Check, null)
                                 },
                                 onClick = {
-                                    sort = option
-                                    prefs.edit().putString("immersive_library_sort", option.name).apply()
+                                    selectSort(option)
                                     sortOpen = false
                                 }
                             )
@@ -498,7 +507,7 @@ internal fun ImmersiveMusicLibrary(
             }
 
             PullToRefreshBox(
-                isRefreshing = isScanning, onRefresh = onScanMusic,
+                isRefreshing = isScanning, onRefresh = refreshLibrary,
                 modifier = Modifier.weight(1f)
             ) {
                 if (!hasMusicAccess || (songs.isEmpty() && !isScanning)) {
@@ -517,11 +526,11 @@ internal fun ImmersiveMusicLibrary(
                         Spacer(Modifier.height(14.dp))
                         if (onChooseMusicFolder != null) {
                             MusicImportActions(onChooseMusicFolder, onRequestPermission)
-                            if (hasMusicAccess) androidx.compose.material3.TextButton(onClick = onScanMusic) {
+                            if (hasMusicAccess) androidx.compose.material3.TextButton(onClick = refreshLibrary) {
                                 Text(libraryText("Pindai lagi", "Scan again"))
                             }
                         } else {
-                            OutlinedButton(onClick = if (!hasMusicAccess) onRequestPermission else onScanMusic) {
+                            OutlinedButton(onClick = if (!hasMusicAccess) onRequestPermission else refreshLibrary) {
                                 Text(if (!hasMusicAccess) libraryText("Izinkan akses", "Allow access")
                                     else libraryText("Pindai lagi", "Scan again"), color = palette.primaryText)
                             }
@@ -568,7 +577,7 @@ internal fun ImmersiveMusicLibrary(
                                 }
                             )
                         }
-                        if (visibleSongs.isEmpty()) {
+                        if (displayedSongs != null && visibleSongs.isEmpty()) {
                             item(key = "empty-search", contentType = "empty") {
                                 Text(libraryText("Tidak ada lagu yang cocok", "No matching songs"), color = palette.secondaryText,
                                     textAlign = TextAlign.Center, fontSize = 14.sp,
@@ -578,7 +587,7 @@ internal fun ImmersiveMusicLibrary(
                     }
                     // Reuse the navigation glass over the static Library
                     // surface; avoid capturing extra blurred frames.
-                    if (hasNowPlaying && isVisible && !searchDialogOpen &&
+                    if (displayedSongs != null && hasNowPlaying && isVisible && !searchDialogOpen &&
                         !imeVisible && showNowPlayingLocator) {
                         IconButton(
                             onClick = {
