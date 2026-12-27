@@ -395,6 +395,126 @@ class NavigationGlassUiTest {
         compose.onNodeWithContentDescription("Open lyrics").assertIsDisplayed()
     }
 
+    @Test fun rightSwipeMovesPlayerWithFingerAndCancelsOnReverse() {
+        player(miniPlayer = true)
+        val original = image()
+        val target = compose.onNodeWithTag("navigation-preview")
+        target.performTouchInput {
+            down(Offset(width * 0.15f, 150f))
+            for (x in listOf(0.25f, 0.38f, 0.50f, 0.62f)) {
+                moveTo(Offset(width * x, 150f))
+            }
+        }
+        compose.mainClock.advanceTimeBy(60)
+        compose.waitForIdle()
+        val originalEdge = original.getPixel(4, 150)
+        val duringDrag = image()
+        // Left edge exposed behind the player as it slides right with the finger
+        val leftEdge = duringDrag.getPixel(4, 150)
+        val rightSide = duringDrag.getPixel(duringDrag.width - 10, 150)
+        assertNotEquals("Right swipe should shift player right exposing left edge", originalEdge, leftEdge)
+        assertNotEquals("Left edge and right player region should differ mid-drag", leftEdge, rightSide)
+        duringDrag.recycle()
+        compose.runOnIdle { assertFalse(discovery.value) }
+
+        target.performTouchInput {
+            moveTo(Offset(width * 0.20f, 150f))
+            up()
+        }
+        settle()
+        val restored = image()
+        assertArrayEquals(pixels(original), pixels(restored))
+        original.recycle()
+        restored.recycle()
+        compose.runOnIdle { assertFalse(discovery.value) }
+    }
+
+    @Test fun leftSwipeMovesPlayerHorizontallyAndCancelsOnReverse() {
+        player(miniPlayer = true)
+        val original = image()
+        val target = compose.onNodeWithTag("navigation-preview")
+        target.performTouchInput {
+            down(Offset(width * 0.85f, 150f))
+            for (x in listOf(0.75f, 0.62f, 0.50f, 0.38f)) {
+                moveTo(Offset(width * x, 150f))
+            }
+        }
+        compose.mainClock.advanceTimeBy(60)
+        compose.waitForIdle()
+        val duringDrag = image()
+        val leftSide = Color(duringDrag.getPixel(10, 150))
+        val rightEdge = Color(duringDrag.getPixel(duringDrag.width - 4, 150))
+        assertTrue("Left swipe should shift player left exposing library on right", leftSide.red > rightEdge.red + 0.2f)
+        duringDrag.recycle()
+        compose.runOnIdle { assertFalse(library.value) }
+
+        target.performTouchInput {
+            moveTo(Offset(width * 0.82f, 150f))
+            up()
+        }
+        settle()
+        val restored = image()
+        assertArrayEquals(pixels(original), pixels(restored))
+        original.recycle()
+        restored.recycle()
+        compose.runOnIdle { assertFalse(library.value) }
+    }
+
+    @Test fun discoveryLeftAndDownSwipesTrackFingerWithoutEarlyCutoff() {
+        player(miniPlayer = true)
+        compose.runOnIdle { discovery.value = true }
+        settle()
+        val target = compose.onNodeWithTag("navigation-preview")
+        val openFrame = image()
+
+        // Drag Discovery LEFT past old threshold, keep finger down: must NOT close yet
+        target.performTouchInput {
+            down(Offset(width * 0.85f, 200f))
+            for (x in listOf(0.72f, 0.60f, 0.48f)) {
+                moveTo(Offset(width * x, 200f))
+            }
+        }
+        compose.mainClock.advanceTimeBy(60)
+        compose.waitForIdle()
+        compose.runOnIdle { assertTrue("Discovery must remain open while finger is down", discovery.value) }
+        val midLeftDrag = image()
+        val rightRevealed = Color(midLeftDrag.getPixel(midLeftDrag.width - 10, 200))
+        assertTrue("Dragging Discovery left should reveal player behind on right", rightRevealed.red > 0.1f)
+        midLeftDrag.recycle()
+
+        // Drag back right and release: must stay open
+        target.performTouchInput {
+            moveTo(Offset(width * 0.84f, 200f))
+            up()
+        }
+        settle()
+        compose.runOnIdle { assertTrue(discovery.value) }
+
+        // Drag Discovery DOWN well past 64dp while holding finger down: must NOT cut off early
+        target.performTouchInput {
+            down(Offset(centerX, 120f))
+            for (y in listOf(160f, 210f, 260f, 320f)) {
+                moveTo(Offset(centerX, y))
+            }
+        }
+        compose.mainClock.advanceTimeBy(60)
+        compose.waitForIdle()
+        compose.runOnIdle { assertTrue("Downward drag must not cut off while finger is pressed", discovery.value) }
+        val midDownDrag = image()
+        val topRevealed = Color(midDownDrag.getPixel(midDownDrag.width / 2, 120))
+        assertTrue("Dragging Discovery down should reveal player behind at top", topRevealed.red > 0.1f)
+        midDownDrag.recycle()
+
+        // Reverse back up and release: stays open
+        target.performTouchInput {
+            moveTo(Offset(centerX, 130f))
+            up()
+        }
+        settle()
+        compose.runOnIdle { assertTrue(discovery.value) }
+        openFrame.recycle()
+    }
+
     @Test fun miniPlayerSurfaceKeepsADarkTintOnDarkPages() {
         player(miniPlayer = true)
         compose.runOnIdle { discovery.value = true }

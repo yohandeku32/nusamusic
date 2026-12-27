@@ -155,7 +155,9 @@ internal fun ImmersiveArtworkPlayer(
     var dragActive by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(1f) }
     var openingVelocity by remember { mutableFloatStateOf(0f) }
+    var closingVelocity by remember { mutableFloatStateOf(0f) }
     var openingDrag by remember { mutableStateOf<ArtworkDrag?>(null) }
+    var portalDismissAxis by remember { mutableStateOf<OverlayDragAxis?>(null) }
     val previewingLibrary = openingDrag == ArtworkDrag.Down || openingDrag == ArtworkDrag.Left
     var restorePlayerJob by remember { mutableStateOf<Job?>(null) }
     val shownProgress: () -> Float = {
@@ -176,6 +178,8 @@ internal fun ImmersiveArtworkPlayer(
             val releasedDrag = dragActive && openingDrag != null
             if (dragActive) artistLift.snapTo(dragFraction)
             lastOverlayIsLibrary = libraryOpen
+            portalDismissAxis = null
+            closingVelocity = 0f
             portalMounted = true
             dragActive = false
             portalSettled = false
@@ -193,9 +197,10 @@ internal fun ImmersiveArtworkPlayer(
                         easing = FastOutSlowInEasing
                     )
                 },
-                initialVelocity = if (lightSwipe) openingVelocity else 0f
+                initialVelocity = if (releasedDrag && openingVelocity > 0f) openingVelocity else 0f
             )
             openingDrag = null
+            openingVelocity = 0f
             portalSettled = true
         } else {
             portalSettled = false
@@ -210,9 +215,13 @@ internal fun ImmersiveArtworkPlayer(
             val remainingMs = (225f * artistLift.value)
                 .toInt().coerceIn(75, 225)
             artistLift.animateTo(
-                0f, animationSpec = if (releasedDrag) settleMiniPlayer
-                    else tween(remainingMs, easing = FastOutSlowInEasing)
+                0f,
+                animationSpec = if (releasedDrag) settleMiniPlayer
+                    else tween(remainingMs, easing = FastOutSlowInEasing),
+                initialVelocity = if (releasedDrag) closingVelocity else 0f
             )
+            closingVelocity = 0f
+            portalDismissAxis = null
             portalMounted = false
         }
     }
@@ -222,20 +231,24 @@ internal fun ImmersiveArtworkPlayer(
     val minimizeGesture = if (miniPlayerArtwork != null && !portalVisible && !detailsOpen) {
         Modifier.pointerInput(Unit) {
             val verticalThreshold = 32.dp.toPx()
-            val horizontalThreshold = 72.dp.toPx()
+            val horizontalThreshold = 64.dp.toPx()
             val flingThreshold = 12.dp.toPx()
+            val horizontalFlingThreshold = 20.dp.toPx()
             val flingSpeed = 520.dp.toPx()
+            val horizontalFlingSpeed = 480.dp.toPx()
             val reverseSpeed = 300.dp.toPx()
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 if (down.position.y > size.height * 0.64f) return@awaitEachGesture
                 val touchSlop = viewConfiguration.touchSlop
                 val downSlop = touchSlop.coerceAtMost(4.dp.toPx())
+                val horizontalSlop = touchSlop.coerceAtMost(8.dp.toPx())
                 val canDragDown = down.position.y <= size.height * 0.55f
                 val verticalTravel = (size.height * 0.28f).coerceIn(120.dp.toPx(), 220.dp.toPx())
                 val velocityTracker = VelocityTracker().also { it.addPointerInputChange(down) }
                 var direction: ArtworkDrag? = null
                 var commit = false
+                var releaseVelocity = 0f
                 while (true) {
                     val change = awaitPointerEvent(PointerEventPass.Initial).changes
                         .firstOrNull { it.id == down.id } ?: break
@@ -246,43 +259,59 @@ internal fun ImmersiveArtworkPlayer(
                     if (direction == null && change.pressed) {
                         direction = when {
                             canDragDown && distance.y > downSlop && distance.y > absX * 1.25f -> ArtworkDrag.Down
-                            absX > touchSlop && absX > absY * 1.25f && distance.x < 0f -> ArtworkDrag.Left
-                            absX > touchSlop && absX > absY * 1.25f && canOpenArtist -> ArtworkDrag.Right
+                            absX > horizontalSlop && absX > absY * 1.25f && distance.x < 0f -> ArtworkDrag.Left
+                            absX > horizontalSlop && absX > absY * 1.25f && canOpenArtist -> ArtworkDrag.Right
                             absY > touchSlop && (distance.y < 0f || !canDragDown) -> break
                             else -> continue
                         }
                         restorePlayerJob?.cancel()
                         openingVelocity = 0f
+                        portalDismissAxis = null
                         openingDrag = direction
                         dragActive = true
                     }
                     val drag = direction ?: break
                     val travel = when (drag) {
                         ArtworkDrag.Down -> verticalTravel
-                        ArtworkDrag.Left -> (size.width * 0.62f).coerceAtLeast(145.dp.toPx())
-                        ArtworkDrag.Right -> (size.width * 0.9f).coerceAtLeast(200.dp.toPx())
+                        ArtworkDrag.Left -> size.width.toFloat().coerceAtLeast(145.dp.toPx())
+                        ArtworkDrag.Right -> size.width.toFloat().coerceAtLeast(200.dp.toPx())
                     }
                     val offset = when (drag) {
                         ArtworkDrag.Down -> distance.y
                         ArtworkDrag.Left -> -distance.x
                         ArtworkDrag.Right -> distance.x
                     }
-                    val dragSlop = if (drag == ArtworkDrag.Down) downSlop else touchSlop
-                    val maxPreview = if (drag == ArtworkDrag.Right) 0.42f else 1f
-                    dragFraction = ((offset - dragSlop) / travel).coerceIn(0f, maxPreview)
+                    val dragSlop = if (drag == ArtworkDrag.Down) downSlop else horizontalSlop
+                    dragFraction = ((offset - dragSlop) / travel).coerceIn(0f, 1f)
                     change.consume()
                     if (!change.pressed) {
-                        commit = if (drag == ArtworkDrag.Down) {
-                            val velocity = velocityTracker.calculateVelocity()
-                            val fling = velocity.y >= flingSpeed && velocity.y > kotlin.math.abs(velocity.x) * 1.25f
-                            val threshold = if (fling) flingThreshold else verticalThreshold
-                            val accepted = velocity.y >= -reverseSpeed &&
-                                shouldDismissOverlaySwipe(distance.x, distance.y, threshold)
-                            if (accepted) openingVelocity = (velocity.y / travel).coerceIn(0f, 3f)
-                            accepted
-                        } else {
-                            offset >= horizontalThreshold && offset > absY * 1.35f
+                        val velocity = velocityTracker.calculateVelocity()
+                        when (drag) {
+                            ArtworkDrag.Down -> {
+                                val fling = velocity.y >= flingSpeed && velocity.y > kotlin.math.abs(velocity.x) * 1.25f
+                                val threshold = if (fling) flingThreshold else verticalThreshold
+                                releaseVelocity = (velocity.y / travel).coerceIn(-4f, 4f)
+                                commit = velocity.y >= -reverseSpeed &&
+                                    shouldDismissOverlaySwipe(distance.x, distance.y, threshold)
+                            }
+                            ArtworkDrag.Left -> {
+                                val fling = velocity.x <= -horizontalFlingSpeed &&
+                                    kotlin.math.abs(velocity.x) > kotlin.math.abs(velocity.y) * 1.25f
+                                val threshold = if (fling) horizontalFlingThreshold else horizontalThreshold
+                                releaseVelocity = (-velocity.x / travel).coerceIn(-4f, 4f)
+                                commit = velocity.x <= reverseSpeed &&
+                                    offset >= threshold && offset > absY * 1.2f
+                            }
+                            ArtworkDrag.Right -> {
+                                val fling = velocity.x >= horizontalFlingSpeed &&
+                                    velocity.x > kotlin.math.abs(velocity.y) * 1.25f
+                                val threshold = if (fling) horizontalFlingThreshold else horizontalThreshold
+                                releaseVelocity = (velocity.x / travel).coerceIn(-4f, 4f)
+                                commit = velocity.x >= -reverseSpeed &&
+                                    offset >= threshold && offset > absY * 1.2f
+                            }
                         }
+                        if (commit) openingVelocity = releaseVelocity.coerceIn(0f, 4f)
                         break
                     }
                 }
@@ -293,12 +322,14 @@ internal fun ImmersiveArtworkPlayer(
                 if (direction != null) {
                     // Cancelled or rejected gestures spring back from the release point.
                     // A successful open cancels this fallback before it changes geometry.
+                    val settleVelocity = releaseVelocity
                     restorePlayerJob = dragScope.launch {
                         if (commit) delay(80L)
                         artistLift.snapTo(dragFraction)
                         dragActive = false
-                        artistLift.animateTo(0f, settleMiniPlayer)
+                        artistLift.animateTo(0f, settleMiniPlayer, initialVelocity = settleVelocity)
                         openingDrag = null
+                        openingVelocity = 0f
                     }
                 }
             }
@@ -410,23 +441,62 @@ internal fun ImmersiveArtworkPlayer(
         val isCollapsing = miniPlayerArtwork != null && (portalVisible || previewingLibrary)
         val minimizeMotion = Modifier.graphicsLayer {
             val progress = shownProgress().coerceIn(0f, 1f)
-            val artistSwipe = openingDrag == ArtworkDrag.Right
+            val rightSwipe = openingDrag == ArtworkDrag.Right
+            val leftSwipe = openingDrag == ArtworkDrag.Left
+            val returningLeft = openingDrag == null && portalDismissAxis == OverlayDragAxis.Left && !presentingLibrary
             val closingProgress = if (isCollapsing) progress else 0f
-            val downProgress = if (artistSwipe) 0f else closingProgress
-            val scale = 1f - downProgress * 0.22f - (if (artistSwipe) progress * 0.04f else 0f)
-            scaleX = scale
-            scaleY = scale
-            translationX = when (openingDrag) {
-                ArtworkDrag.Right -> size.width * progress * 0.08f
-                ArtworkDrag.Left -> -size.width * downProgress * 0.08f
-                else -> 0f
+            when {
+                rightSwipe -> {
+                    val scale = 1f - progress * 0.04f
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = size.width * progress
+                    translationY = 0f
+                    alpha = 1f - ((progress - 0.65f) / 0.35f).coerceIn(0f, 1f)
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp * progress)
+                    clip = progress > 0f
+                }
+                leftSwipe -> {
+                    val scale = 1f - progress * 0.05f
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = -size.width * progress
+                    translationY = 0f
+                    alpha = 1f - ((progress - 0.65f) / 0.35f).coerceIn(0f, 1f)
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp * progress)
+                    clip = progress > 0f
+                }
+                returningLeft -> {
+                    val scale = 1f - closingProgress * 0.05f
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = size.width * closingProgress * 0.28f
+                    translationY = 0f
+                    alpha = 1f - closingProgress * closingProgress
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp * closingProgress)
+                    clip = closingProgress > 0f
+                }
+                openingDrag == null && portalDismissAxis == OverlayDragAxis.Down && !presentingLibrary -> {
+                    val scale = 1f - closingProgress * 0.05f
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = 0f
+                    translationY = 0f
+                    alpha = 1f - closingProgress * closingProgress * 0.5f
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp * closingProgress)
+                    clip = closingProgress > 0f
+                }
+                else -> {
+                    val scale = 1f - closingProgress * 0.22f
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = 0f
+                    translationY = size.height * 0.28f * closingProgress
+                    alpha = 1f - closingProgress * closingProgress
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp * closingProgress)
+                    clip = closingProgress > 0f
+                }
             }
-            translationY = size.height * 0.28f * downProgress
-            val fade = if (artistSwipe) ((closingProgress - 0.35f) / 0.65f).coerceIn(0f, 1f)
-                else closingProgress
-            alpha = 1f - fade * fade
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp * downProgress)
-            clip = downProgress > 0f
         }
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().then(minimizeMotion)) {
@@ -724,13 +794,22 @@ internal fun ImmersiveArtworkPlayer(
                     dragFraction = fraction
                     dragActive = true
                 },
+                onDragAxisChanged = { axis ->
+                    portalDismissAxis = axis
+                },
+                onReleaseVelocity = { velocity ->
+                    closingVelocity = velocity
+                },
                 onSwipeCancelled = {
                     val releasedAt = dragFraction
+                    val releaseVel = closingVelocity
                     dragScope.launch {
                         portalSettled = false
                         artistLift.snapTo(releasedAt)
                         dragActive = false
-                        artistLift.animateTo(1f, settleMiniPlayer)
+                        artistLift.animateTo(1f, settleMiniPlayer, initialVelocity = releaseVel)
+                        closingVelocity = 0f
+                        portalDismissAxis = null
                         portalSettled = true
                     }
                 },
@@ -743,6 +822,8 @@ internal fun ImmersiveArtworkPlayer(
                 swipeFromHeaderOnly = presentingLibrary,
                 swipeLeftToClose = discoveryOpen && portalSettled &&
                     !presentingLibrary && discoverySwipeLeftEnabled,
+                openingFromRight = openingDrag == ArtworkDrag.Right && !presentingLibrary,
+                activeDismissAxis = portalDismissAxis.takeIf { !presentingLibrary },
                 profile = {
                     if (presentingLibrary) {
                         val navigationTop = navigationPillBounds?.top
