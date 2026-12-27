@@ -2,9 +2,11 @@ package com.yohandeku32.nusamusic.ui
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -15,6 +17,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+
+internal enum class OverlayDragAxis { Down, Left }
 
 /**
  * Full-screen compositor-only Artist overlay. The upper-left corner stays
@@ -35,10 +40,14 @@ internal fun ImmersiveArtistPortal(
     // Keep external callbacks non-suspending inside awaitEachGesture's
     // restricted gesture coroutine.
     onDragFraction: (Float) -> Unit = {},
+    onDragAxisChanged: (OverlayDragAxis?) -> Unit = {},
+    onReleaseVelocity: (Float) -> Unit = {},
     onSwipeCancelled: () -> Unit = {},
     canSwipeDown: () -> Boolean = { true },
     swipeFromHeaderOnly: Boolean = false,
     swipeLeftToClose: Boolean = false,
+    openingFromRight: Boolean = false,
+    activeDismissAxis: OverlayDragAxis? = null,
     profile: @Composable () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -46,26 +55,87 @@ internal fun ImmersiveArtistPortal(
     // a redundant Artist icon into the top-left of the Hero section.
     if (source == null || host == null) return
     val density = LocalDensity.current
-    // Do not wait for finger-up after a long drag. A deliberate 64dp
-    // downward movement starts closing instantly, while the touch slop
-    // and directional check prevent accidental dismissal.
-    val minSwipe = with(density) { 64.dp.toPx() }
+    val minSwipe = with(density) { 56.dp.toPx() }
+    val flingMinSwipe = with(density) { 18.dp.toPx() }
+    val horizontalThreshold = with(density) { 64.dp.toPx() }
+    val horizontalFlingThreshold = with(density) { 20.dp.toPx() }
+    val flingSpeed = with(density) { 480.dp.toPx() }
+    val reverseSpeed = with(density) { 300.dp.toPx() }
     val maxHeaderY = topInsetPx + with(density) { 118.dp.toPx() }
     // Audio progress can recompose the player frequently. Keep the pointer
     // detector alive across callback changes so a slow gesture is never lost.
     val closeCallback by rememberUpdatedState(onClose)
     val swipeAllowed by rememberUpdatedState(canSwipeDown)
     val updateDrag by rememberUpdatedState(onDragFraction)
+    val updateAxis by rememberUpdatedState(onDragAxisChanged)
+    val updateVelocity by rememberUpdatedState(onReleaseVelocity)
     val restoreAfterDrag by rememberUpdatedState(onSwipeCancelled)
     // Horizontal carousels get first use of their drag events on the Main pass.
-    val horizontalDismiss = if (swipeLeftToClose) Modifier.pointerInput(Unit) {
-        var distance = 0f
-        val threshold = 72.dp.toPx()
-        detectHorizontalDragGestures(
-            onDragStart = { distance = 0f },
-            onHorizontalDrag = { _, amount -> distance += amount },
-            onDragEnd = { if (distance <= -threshold) closeCallback() }
-        )
+    // Track leftward drags continuously so the page follows the finger 1:1.
+    val horizontalDismiss = if (swipeLeftToClose) Modifier.pointerInput(open, swipeLeftToClose) {
+        awaitEachGesture {
+            val down = awaitFirstDown(
+                requireUnconsumed = false, pass = PointerEventPass.Main
+            )
+            if (!open) return@awaitEachGesture
+            val touchSlop = viewConfiguration.touchSlop.coerceAtMost(8.dp.toPx())
+            val velocityTracker = VelocityTracker().also { it.addPointerInputChange(down) }
+            var deltaX = 0f
+            var deltaY = 0f
+            var dragCaptured = false
+            var pointer = down.id
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Main)
+                val change = event.changes.firstOrNull { it.id == pointer }
+                    ?: event.changes.firstOrNull { it.pressed }
+                if (change == null) {
+                    if (dragCaptured) {
+                        updateVelocity(0f)
+                        restoreAfterDrag()
+                    }
+                    break
+                }
+                velocityTracker.addPointerInputChange(change)
+                if (!change.pressed) {
+                    if (dragCaptured) {
+                        val width = size.width.toFloat().coerceAtLeast(1f)
+                        val velocity = velocityTracker.calculateVelocity()
+                        val fling = velocity.x <= -flingSpeed &&
+                            abs(velocity.x) > abs(velocity.y) * 1.25f
+                        val threshold = if (fling) horizontalFlingThreshold else horizontalThreshold
+                        val releaseVelocity = (velocity.x / width).coerceIn(-4f, 4f)
+                        updateVelocity(releaseVelocity)
+                        if (velocity.x <= reverseSpeed &&
+                            -deltaX >= threshold && -deltaX > abs(deltaY) * 1.2f
+                        ) {
+                            closeCallback()
+                        } else {
+                            restoreAfterDrag()
+                        }
+                    }
+                    break
+                }
+                val diff = change.position - change.previousPosition
+                deltaX += diff.x
+                deltaY += diff.y
+                if (!dragCaptured) {
+                    if (change.isConsumed) break
+                    if (abs(deltaX) > touchSlop || abs(deltaY) > touchSlop) {
+                        if (deltaX >= -touchSlop || -deltaX <= abs(deltaY) * 1.25f) break
+                        dragCaptured = true
+                        updateAxis(OverlayDragAxis.Left)
+                    }
+                }
+                if (dragCaptured) {
+                    change.consume()
+                    val width = size.width.toFloat().coerceAtLeast(1f)
+                    val fraction = (1f - (-deltaX - touchSlop).coerceAtLeast(0f) / width)
+                        .coerceIn(0f, 1f)
+                    updateDrag(fraction)
+                }
+                pointer = change.id
+            }
+        }
     } else Modifier
     Box(modifier.then(horizontalDismiss).pointerInput(open, swipeFromHeaderOnly, maxHeaderY) {
         awaitEachGesture {
@@ -75,28 +145,39 @@ internal fun ImmersiveArtistPortal(
             if (!open || (swipeFromHeaderOnly && down.position.y > maxHeaderY) ||
                 !swipeAllowed()
             ) return@awaitEachGesture
-            val touchSlop = viewConfiguration.touchSlop
+            val touchSlop = viewConfiguration.touchSlop.coerceAtMost(8.dp.toPx())
+            val velocityTracker = VelocityTracker().also { it.addPointerInputChange(down) }
             var deltaX = 0f
             var deltaY = 0f
             var dragCaptured = false
-            var dismissRequested = false
             var pointer = down.id
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val change = event.changes.firstOrNull { it.id == pointer }
                     ?: event.changes.firstOrNull { it.pressed }
                 if (change == null) {
-                    if (dragCaptured) restoreAfterDrag()
+                    if (dragCaptured) {
+                        updateVelocity(0f)
+                        restoreAfterDrag()
+                    }
                     break
                 }
+                velocityTracker.addPointerInputChange(change)
                 if (!change.pressed) {
                     if (dragCaptured) {
-                        if (shouldDismissOverlaySwipe(deltaX, deltaY, minSwipe)) {
-                            // For very short sampling (touch-up before
-                            // another move) the close still happens instantly.
+                        val travel = (size.height * 0.72f).coerceAtLeast(1f)
+                        val velocity = velocityTracker.calculateVelocity()
+                        val fling = velocity.y >= flingSpeed &&
+                            velocity.y > abs(velocity.x) * 1.25f
+                        val threshold = if (fling) flingMinSwipe else minSwipe
+                        val releaseVelocity = (-velocity.y / travel).coerceIn(-4f, 4f)
+                        updateVelocity(releaseVelocity)
+                        if (velocity.y >= -reverseSpeed &&
+                            shouldDismissOverlaySwipe(deltaX, deltaY, threshold)
+                        ) {
                             closeCallback()
                         } else {
-                            // An incomplete gesture springs gently back.
+                            // An incomplete or reversed gesture springs smoothly back.
                             restoreAfterDrag()
                         }
                     }
@@ -106,10 +187,11 @@ internal fun ImmersiveArtistPortal(
                 deltaX += diff.x
                 deltaY += diff.y
                 if (!dragCaptured &&
-                    (kotlin.math.abs(deltaX) > touchSlop || kotlin.math.abs(deltaY) > touchSlop)
+                    (abs(deltaX) > touchSlop || abs(deltaY) > touchSlop)
                 ) {
-                    if (deltaY <= touchSlop || deltaY <= kotlin.math.abs(deltaX) * 1.25f) break
+                    if (deltaY <= touchSlop || deltaY <= abs(deltaX) * 1.25f) break
                     dragCaptured = true
+                    updateAxis(OverlayDragAxis.Down)
                 }
                 if (dragCaptured) {
                     change.consume()
@@ -117,35 +199,50 @@ internal fun ImmersiveArtistPortal(
                         deltaY - touchSlop, size.height.toFloat()
                     )
                     updateDrag(fraction)
-                    // Trigger the exit WHILE the finger is dragging, not
-                    // after ACTION_UP. Prevent double-close on pointer release.
-                    if (!dismissRequested &&
-                        shouldDismissOverlaySwipe(deltaX, deltaY, minSwipe)) {
-                        dismissRequested = true
-                        closeCallback()
-                        break
-                    }
                 }
                 pointer = change.id
             }
         }
     }) {
         // Full-screen profile from the very TOP to the very BOTTOM.
-        // Previously it was restricted to pillTop and padded down by
-        // toolbarHeight, exposing black cut-off bands above and below.
         // Only the presentation transform moves; final measured size is
-        // always the full viewport and neither artist rows nor album artwork
-        // are cropped to make space for the four-button pill.
+        // always the full viewport and follows the active swipe axis 1:1.
         Box(
             Modifier.fillMaxSize()
                 .graphicsLayer {
                     val p = progress().coerceIn(0f, 1f)
-                    // Keep the hero artwork fully measured. Only a restrained
-                    // 14dp lift + gradual reveal; large clipped translations
-                    // made the cover look severed as it entered the viewport.
-                    translationY = (1f - p) * 14.dp.toPx()
-                    alpha = ((p - 0.04f) / 0.94f).coerceIn(0f, 1f)
-                    clip = false
+                    val remaining = 1f - p
+                    when {
+                        activeDismissAxis == OverlayDragAxis.Left -> {
+                            translationX = -remaining * size.width
+                            translationY = 0f
+                            alpha = 1f
+                            shape = RoundedCornerShape(24.dp * remaining)
+                            clip = remaining > 0.001f
+                        }
+                        activeDismissAxis == OverlayDragAxis.Down -> {
+                            translationX = 0f
+                            translationY = remaining * size.height * 0.72f
+                            alpha = 1f - remaining * remaining * 0.25f
+                            shape = RoundedCornerShape(
+                                topStart = 24.dp * remaining,
+                                topEnd = 24.dp * remaining
+                            )
+                            clip = remaining > 0.001f
+                        }
+                        openingFromRight -> {
+                            translationX = -remaining * size.width * 0.35f
+                            translationY = 0f
+                            alpha = ((p - 0.04f) / 0.94f).coerceIn(0f, 1f)
+                            clip = false
+                        }
+                        else -> {
+                            translationX = 0f
+                            translationY = remaining * 14.dp.toPx()
+                            alpha = ((p - 0.04f) / 0.94f).coerceIn(0f, 1f)
+                            clip = false
+                        }
+                    }
                 }
         ) {
             profile()

@@ -80,6 +80,7 @@ internal fun ImmersiveExpandingLyricsSheet(
     var rendered by remember { mutableStateOf(visible) }
     var userDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(1f) }
+    var releaseVelocity by remember { mutableFloatStateOf(0f) }
     val sheetSpring = remember {
         spring<Float>(dampingRatio = 0.91f, stiffness = 370f)
     }
@@ -98,17 +99,23 @@ internal fun ImmersiveExpandingLyricsSheet(
     LaunchedEffect(visible, sheetHeightPx) {
         if (visible) {
             rendered = true
-            if (userDragging) {
+            val wasDragging = userDragging
+            if (wasDragging) {
                 reveal.snapTo(dragFraction)
                 userDragging = false
             }
-            reveal.animateTo(0f, sheetSpring)
+            val initialVel = if (wasDragging) releaseVelocity else 0f
+            releaseVelocity = 0f
+            reveal.animateTo(0f, sheetSpring, initialVelocity = initialVel)
         } else {
-            if (userDragging) {
+            val wasDragging = userDragging
+            if (wasDragging) {
                 reveal.snapTo(dragFraction)
                 userDragging = false
             }
-            reveal.animateTo(1f, sheetSpring)
+            val initialVel = if (wasDragging) releaseVelocity else 0f
+            releaseVelocity = 0f
+            reveal.animateTo(1f, sheetSpring, initialVelocity = initialVel)
             rendered = false
         }
     }
@@ -118,6 +125,7 @@ internal fun ImmersiveExpandingLyricsSheet(
     fun startDrag() {
         if (!userDragging) {
             dragFraction = reveal.value
+            releaseVelocity = 0f
             userDragging = true
             scope.launch { reveal.stop() }
         }
@@ -134,18 +142,21 @@ internal fun ImmersiveExpandingLyricsSheet(
     fun finishDrag(velocity: Float) {
         if (!userDragging) return
         val releasedFraction = dragFraction
+        val fractionVelocity = (velocity / sheetHeightPx).coerceIn(-6f, 6f)
         if (shouldDismissImmersiveLyricsSheet(
                 releasedFraction, velocity, velocityThreshold
             )
         ) {
             // The parent flips visible to false, and the SAME spring continues
-            // down from the live finger position. No immediate remove/snap.
+            // down from the live finger position with the release velocity.
+            releaseVelocity = fractionVelocity
             latestDismiss()
         } else {
+            releaseVelocity = 0f
             scope.launch {
                 reveal.snapTo(releasedFraction)
                 userDragging = false
-                reveal.animateTo(0f, sheetSpring)
+                reveal.animateTo(0f, sheetSpring, initialVelocity = fractionVelocity)
             }
         }
     }
